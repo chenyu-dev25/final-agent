@@ -1,0 +1,83 @@
+/* One quiet entry point at a time. Decisions and actions stay inside the inbox. */
+#window:not(.sidebar-collapsed) #seg-inbox-cnt,
+#window .view-tab.is-active #seg-inbox-cnt,
+#window:has(#inbox-view:not([hidden])) #rail-inbox { display:none; }
+#window #rail-inbox-cnt, #window #seg-inbox-cnt {
+  background:transparent; color:var(--muted); padding:0; min-width:0; font-weight:500;
+}
+#rail-inbox .rail-inbox-head { font-size:12px; letter-spacing:0; }
+#rail-inbox { border-top:1px solid var(--line); padding-top:12px; }
+#rail-inbox .ri-top { align-items:center; }
+#rail-inbox .ri-src { display:flex; align-items:center; gap:5px; }
+#rail-inbox .ib-source-logo, #rail-inbox .ib-source-logo img { width:16px; height:16px; }
+#rail-inbox .ib-source-logo svg { width:14px; height:14px; }
+#inbox-view .ib-card { scroll-margin-top:12px; }
+#rail-inbox .ri-group, #rail-inbox .ri-sender {
+  min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+#rail-inbox .ri-sender { flex:none; max-width:48%; }
+#rail-inbox .ri-sender::before { content:'·'; margin-right:5px; color:var(--faint); }
+#rail-inbox .ri-time { color:var(--muted); font-size:11px; }
+#rail-inbox .ri-txt { display:block; font-size:12px; line-height:17px; }
+#rail-inbox .ri-row { flex:none; width:100%; text-align:left; font:inherit; box-shadow:none; }
+#rail-inbox .ri-row:focus-visible, #inbox-view .ib-card:focus {
+  outline:2px solid var(--accent-border); outline-offset:-2px;
+}
+.ib-src-pills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.ib-src-pill {
+  height: 28px; padding: 0 11px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--card); color: var(--muted);
+  font-size: 12px; font-weight: 500; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.ib-src-pill:hover { border-color: var(--line-strong); color: var(--text); }
+.ib-src-pill.is-active {
+  background: var(--accent-soft); border-color: var(--accent-border);
+  color: var(--accent); font-weight: 600;
+}
+.ib-src-pill-cnt { font: 600 10.5px/1 var(--mono); opacity: .8; }
+#inbox-view .ib-src .ib-meta-line { font-weight:400; }
+#inbox-view .ib-pages {
+  display:flex; align-items:center; justify-content:center; gap:14px; flex-wrap:wrap;
+  margin-top:20px; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums;
+}
+#inbox-view button:disabled { opacity:.45; cursor:default; }
+#inbox-view .ib-card { min-width:0; gap:8px; }
+#inbox-view .ib-title-text, #inbox-view .ib-quote-txt, #inbox-view .ib-meta-line {
+  overflow-wrap:anywhere; min-width:0;
+}
+#inbox-view .ib-quote-txt { font-size:14px; line-height:1.65; }
+#inbox-view .ib-context { min-width:0; color:var(--muted); font-size:12px; }
+#inbox-view .ib-context summary {
+  display:flex; align-items:center; gap:4px; width:fit-content; min-height:24px;
+  list-style:none; cursor:pointer;
+}
+#inbox-view .ib-context summary::-webkit-details-marker { display:none; }
+#inbox-view .ib-context summary:hover { color:var(--text); }
+#inbox-view .ib-context summary svg { width:13px; height:13px; }
+#inbox-view .ib-context[open] summary svg { transform:rotate(90deg); }
+#inbox-view .ib-context .ib-quote { margin-block:6px; border-color:var(--line); }
+#inbox-view .ib-context .ib-quote-txt { font-size:13px; }
+#inbox-view .ib-acts, #inbox-view .ib-note-box, #inbox-view .ib-top { min-width:0; }
+#inbox-view .ib-acts button { max-width:100%; height:auto; min-height:30px; white-space:normal; overflow-wrap:anywhere; }
+#inbox-view .ib-acts svg { flex:none; }
+#inbox-view .ib-note-box .set-btn { flex:none; }
+#inbox-view .ib-src-tag { font-family:var(--sans); }
+#inbox-view .ib-note-preview { white-space:pre-wrap; }
+@container workspace (max-width:790px) {
+  .ib-src-pills { width:100%; }
+  .ib-src-pill { padding-inline:9px; }
+}
+@container workspace (max-width:480px) {
+  .ib-src-pills { gap:4px; }
+  .ib-src-pill { padding-inline:7px; gap:4px; }
+  #inbox-view .subview-scroll { padding:16px 12px 28px; }
+  #inbox-view .ib-tab { gap:4px; }
+  #inbox-view .ib-tabs { justify-content:flex-start; gap:12px; }
+  #inbox-view .ib-prio-pill { padding-inline:8px; }
+  #inbox-view .ib-card { padding:13px; border-radius:12px; }
+  #inbox-view .ib-acts { gap:6px; }
+  #inbox-view .ib-acts button { padding-inline:9px; }
+  #inbox-view .ib-pages { gap:8px; }
+}

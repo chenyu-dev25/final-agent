@@ -1,0 +1,335 @@
+/* Final Agent desktop. The native window owns traffic lights and window dragging.
+   Keep colour tokens on #window so popovers, drawers and the rail switch together. */
+body.fa-workspace {
+  --ws-bg:#f5f5f7; --ws-surface:#fff; --ws-list:#fbfbfc;
+  --ws-ink:#202126; --ws-muted:#686b76; --ws-line:#e5e5ea;
+  --ws-hover:#1617240b; --ws-accent:#117476; --ws-soft:#e4f3f2;
+  --ws-selected:#181a260e; --ws-divider:#16172414;
+  --ws-shadow:0 2px 5px #15182704,0 8px 28px #15182705;
+}
+.fa-workspace #window[data-rail-theme="warm"] {
+  --ws-bg:#f5f3ee; --ws-surface:#fffefa; --ws-list:#faf9f6;
+  --ws-ink:#24241f; --ws-muted:#736f65; --ws-line:#e6e3da; --ws-selected:#eae8e2;
+}
+.fa-workspace #window[data-rail-theme="dark"] {
+  color-scheme:dark; --ws-glass:#101113b3;
+  --ws-bg:#111214; --ws-surface:#191a1d; --ws-list:#151619; --ws-ink:#f1f1f3;
+  --ws-muted:#a6a8b3; --ws-line:#303137; --ws-hover:#ffffff0d;
+  --ws-accent:#adb4ff; --ws-soft:#929afe1f; --ws-selected:#ffffff12;
+  --ws-divider:#ffffff15; --ws-shadow:0 2px 8px #00000010;
+}
+body.fa-workspace #window[data-rail-theme] {
+  --text:var(--ws-ink); --text-2:color-mix(in srgb,var(--ws-ink) 82%,var(--ws-muted));
+  --muted:var(--ws-muted); --faint:color-mix(in srgb,var(--ws-muted) 87%,var(--ws-surface));
+  --accent:var(--ws-accent); --line:var(--ws-line);
+  --line-strong:color-mix(in srgb,var(--ws-ink) 18%,var(--ws-surface));
+  --hover:var(--ws-hover); --canvas:var(--ws-surface); --card:var(--ws-surface);
+  --surface-warm:var(--ws-bg); --accent-soft:var(--ws-soft);
+  color:var(--ws-ink); font-variant-numeric:tabular-nums;
+}
+.fa-workspace #window:not(.is-minimal):not(.zen-mode) {
+  --ws-rail:clamp(246px,17.6vw,278px);
+  --ws-panel:clamp(482px,40.5vw,760px);
+  grid-template-columns:var(--ws-rail) minmax(0,1fr) var(--ws-panel);
+  padding:0 8px 0 0;
+  background:linear-gradient(90deg,var(--ws-glass, transparent) var(--ws-rail),var(--ws-bg) var(--ws-rail));
+}
+.fa-workspace #window.sidebar-collapsed:not(.is-minimal):not(.zen-mode) {
+  --ws-rail:0px;
+  padding-left:8px;
+}
+.fa-workspace #window.panel-closed:not(.is-minimal):not(.zen-mode) { --ws-panel:0px; }
+.fa-workspace #window:not(.is-minimal) .main,
+.fa-workspace #window:not(.is-minimal) #panel {
+  background:var(--ws-surface); border:1px solid var(--ws-line);
+  border-radius:12px; min-width:0; overflow:hidden; margin-block:8px;
+}
+.fa-workspace #window:not(.is-minimal):not(.panel-closed) .main {border-radius:12px 0 0 12px}
+.fa-workspace #window:not(.is-minimal) #panel {border-left:0;border-radius:0 12px 12px 0}
+.fa-workspace #window .rail { border:0; box-shadow:none; }
+.fa-workspace #window :is(.ws-icon,.ws-nav,.fa-group,.view-tab) {
+  border:0; margin:0; background:none; box-shadow:none; cursor:pointer; font:inherit;
+  display:flex; align-items:center; color:var(--ws-ink); border-radius:7px;
+  transition:background-color .14s ease,color .14s ease;
+}
+.fa-workspace #window .rail-brand {margin-top:16px; padding:0 13px 0 15px; height:48px; gap:5px}
+.fa-workspace #window .rail-brand img {flex:none; object-fit:contain}
+.fa-workspace #window .rail-brand strong {font-size:15px;font-weight:650; letter-spacing:-.5px; margin-right:auto; white-space:nowrap}
+.fa-workspace #window .ws-icon {width:28px;height:28px;flex:none;justify-content:center;padding:0;color:var(--ws-muted)}
+.fa-workspace #window #ws-new {background:var(--ws-surface);border:1px solid var(--ws-divider);box-shadow:0 1px 2px #15182706;color:var(--ws-ink)}
+.fa-workspace #window :is(.ws-icon,.ws-nav,.view-tab,.fa-group,.ib-src-pill,#ws-new):not(:disabled):hover {background:var(--ws-hover);color:var(--ws-ink)}
+.fa-workspace #window .rail-scroll {overflow:hidden;padding:10px 11px}
+.fa-workspace #window #rail-home:not([hidden]) {height:100%;display:flex;flex-direction:column}
+.fa-workspace #window #rail-home :is(.ws-tools,#view-seg) {flex:none}
+.fa-workspace #window .ws-rail-content {
+  flex:1; min-height:0; display:flex; flex-direction:column;
+  overflow-y:auto; overflow-x:hidden; margin:0 -8px; padding:0 8px 10px;
+  scrollbar-width:thin; scrollbar-color:var(--ws-divider) transparent;
+}
+.fa-workspace #window #view-seg, .fa-workspace #window #inbox-source-tabs,
+.fa-workspace #window .ws-tools {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:2px;
+  width:100%; border:0; padding:0; background:none; box-shadow:none; border-radius:0;
+}
+.fa-workspace #window #view-seg[hidden] {display:none}
+.fa-workspace #window .ws-tools {margin:10px 0 14px;padding-top:10px;border-top:1px solid var(--ws-divider)}
+.fa-workspace #window .rail :is(.ws-nav,.view-tab,.ib-src-pill) {
+  justify-content:start; width:100%; height:34px; border-radius:7px; font:480 13.5px/1.4 var(--sans);
+  gap:11px; padding:0 11px; color:var(--text-2); border:none; background:none; box-shadow:none; cursor:pointer;
+}
+.fa-workspace #window .rail :is(.ws-nav,.view-tab,.ib-src-pill) .ico {
+  width:16px;height:16px;color:var(--ws-muted);flex:none;
+}
+.fa-workspace #window .rail :is(.ws-nav,.view-tab,.ib-src-pill).is-active {
+  color:var(--ws-ink); background:var(--ws-selected); font-weight:570; box-shadow:none;
+}
+.fa-workspace #window .rail :is(.ws-nav,.view-tab,.ib-src-pill).is-active .ico {color:var(--ws-ink)}
+.fa-workspace #window .rail :is(.view-badge,#ws-wait,.ib-src-pill-cnt) {
+  margin-left:auto; padding:0; font:500 12px var(--sans); color:var(--ws-muted);
+  height:auto; min-width:0; background:none; box-shadow:none;
+}
+.fa-workspace #window .rail .ws-nav:disabled {cursor:default;color:var(--ws-muted)}
+.fa-workspace #window .rail #ws-wait {color:var(--ws-accent)}
+.fa-workspace #window:not([data-workspace-view="inbox"]) #ws-sources,
+.fa-workspace #window[data-workspace-view="inbox"] #rail-inbox {display:none}
+.fa-workspace #window .rail .brand-svg {width:16px; height:16px; fill:currentColor}
+.fa-workspace #window .rail [data-isource=enterprise_git] .ico {color:var(--ws-accent)}
+.fa-workspace #window .rail-home .search {
+  height:30px; padding:0 9px; background:var(--ws-hover); border:1px solid transparent;
+  margin:0; flex:1; min-width:0; box-shadow:none; border-radius:7px; color:var(--ws-muted);
+}
+.fa-workspace #window .rail-home .search:focus-within {background:var(--ws-surface);border-color:var(--line-strong)}
+.fa-workspace #window .rail .search input {font-size:12px;color:var(--ws-ink)}
+.fa-workspace #window .rail .search input::placeholder {color:var(--ws-muted)}
+.fa-workspace #window .rail-home .sec.tasks {
+  flex:none; display:flex; flex-direction:column; margin:0;
+  /* Reserve the same space for the inbox preview and the four source filters. */
+  max-height:max(100px,calc(100% - 200px));
+}
+.fa-workspace #window .rail-home .sec-head {
+  flex:none; padding:0 7px 0 1px;height:31px;margin:0 0 7px;letter-spacing:0; font-size:11.5px; color:var(--ws-muted);
+}
+.fa-workspace #window .rail-home .sec-head .chev[aria-expanded=false] {transform:rotate(-90deg)}
+.fa-workspace #window #task-list {
+  padding:0 0 10px; margin:0 0 -10px; gap:1px; min-height:0; overflow-y:auto; overflow-x:hidden;
+  scrollbar-width:thin; scrollbar-color:var(--ws-divider) transparent;
+}
+.fa-workspace #window #task-list:not(:has(:focus-visible)) {
+  mask-image:linear-gradient(#000 calc(100% - 16px), transparent calc(100% - 6px));
+}
+.fa-workspace #window #task-list > * {flex:none}
+.fa-workspace #window #task-list .fa-group {
+  width:100%; margin:6px 0 1px; padding:0 10px; gap:7px; height:26px;
+  font:500 11.5px/1.3 var(--sans); color:var(--ws-muted); text-align:left; letter-spacing:0;
+}
+.fa-workspace #window #task-list .fa-group:first-child {margin-top:0}
+.fa-workspace #window .fa-group svg {width:13px;height:13px;margin-left:auto;color:var(--ws-muted)}
+.fa-workspace #window .fa-group[aria-expanded=false] svg {transform:rotate(-90deg)}
+.fa-workspace #window #task-list .task {
+  display:flex; flex-flow:row nowrap; align-items:center; gap:8px;
+  padding:0 10px; margin:0; width:100%; min-width:0; height:32px; border:none;
+  border-radius:7px; background:transparent; box-shadow:none; color:var(--ws-ink);
+}
+.fa-workspace #window #task-list .task:hover {background:var(--ws-hover)}
+.fa-workspace #window #task-list .task.is-selected {background:var(--ws-selected)}
+.fa-workspace #window .task .task-top {min-width:0;flex:1;display:flex;align-items:center;gap:9px}
+.fa-workspace #window .task .task-title {font:450 12.5px/1.45 var(--sans); color:var(--ws-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fa-workspace #window .task .task-sub {width:auto;flex:none;display:flex;align-items:center;margin:0;padding:0;gap:4px}
+.fa-workspace #window .task .task-sub-spacer {display:none}
+.fa-workspace #window .task .task-meta {
+  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap
+}
+.fa-workspace #window .task .task-tier {font-size:10px;color:var(--ws-muted);background:none;padding:0;order:-1}
+.fa-workspace #window .task .task-agent {padding:0;width:18px;height:20px;display:flex;align-items:center;justify-content:center}
+.fa-workspace #window .task .task-agent img {width:14px;height:14px}
+.fa-workspace #window .task .task-arch-btn {font-size:11px;padding:0 2px;order:-2}
+.fa-workspace #window .task:not(:hover):not(:focus-within) .task-arch-btn,
+.fa-workspace #window .task:is(:hover,:focus-within):has(.task-arch-btn:not([hidden])) .task-tier {display:none}
+.fa-workspace #window .task:is(:hover,:focus-within) .task-arch-btn:not([hidden]) {opacity:1;visibility:visible}
+.fa-workspace #window .task .dot {
+  flex:none; display:grid; place-items:center; width:13px; height:13px; border-radius:50%;
+  background:var(--ws-muted); color:white; font:700 10px/1 var(--sans); animation:none;
+}
+.fa-workspace #window .task.done .dot {background:#767fdf}
+.fa-workspace #window .task.done .dot::before {content:"✓";font-size:9px}
+.fa-workspace #window .task.fail .dot {background:#da6552}
+.fa-workspace #window .task.fail .dot::before {content:"!"}
+.fa-workspace #window .task.wait .dot {background:#b88323}
+.fa-workspace #window .task.wait .dot::before {content:"?"}
+.fa-workspace #window .task.run .dot {
+  border:1.5px solid #d39838;background:linear-gradient(90deg,#d39838 50%,transparent 50%);
+}
+.fa-workspace #window .ws-rail-section {
+  display:flex; flex-direction:column; flex:1 0 auto; min-height:0;
+  padding:10px 0 0; margin:15px 0 0; border-top:1px solid var(--ws-divider);
+}
+.fa-workspace #window .ws-rail-heading {
+  flex:none; display:flex; align-items:center; gap:6px; padding:0 4px 0 10px;
+  height:28px; margin-bottom:4px; color:var(--ws-muted); font:500 11.5px/1.4 var(--sans); letter-spacing:0;
+}
+.fa-workspace #window .ws-rail-heading svg {width:16px; height:16px; flex:none}
+.fa-workspace #window .ws-rail-heading :is(.rail-inbox-all,#ws-config) {
+  margin-left:auto; height:28px; color:var(--ws-accent); font:500 11.5px/1.4 var(--sans);
+}
+.fa-workspace #window #rail-inbox-cnt {font:inherit; color:inherit}
+.fa-workspace #window .rail-inbox {flex:1 0 170px}
+.fa-workspace #window .rail-inbox-list {min-height:0; max-height:199px}
+.fa-workspace #window #inbox-source-tabs .ib-src-pill {
+  padding:0 10px; gap:6px; font-size:12.5px;
+}
+.fa-workspace #window .rail .ib-src-pill-cnt {font-size:11px; opacity:1}
+.fa-workspace #window .ri-row {padding:7px 10px;border:0;border-radius:7px}
+.fa-workspace #window .ri-row:hover {background:var(--ws-hover);box-shadow:none}
+.fa-workspace #window .ri-src {gap:6px;font-size:12.5px;color:var(--ws-ink)}
+.fa-workspace #window .ri-txt {font-size:12px;color:var(--ws-muted)}
+.fa-workspace #window .rail-foot {padding:10px 4px 9px; margin-inline:11px; border-color:var(--ws-line)}
+.fa-workspace #window .rail-foot .gear {font-size:13px;font-weight:450;color:var(--text-2);padding:6px 9px}
+.fa-workspace #window[data-rail-theme=dark] #ws-theme svg:last-child,
+.fa-workspace #window:not([data-rail-theme=dark]) #ws-theme svg:first-child {display:none}
+
+@media (max-height:710px) {
+  .fa-workspace #window .rail :is(.ws-nav,.view-tab) {height:30px}
+  .fa-workspace #window .ws-tools {margin-block:6px 9px;padding-top:6px}
+  .fa-workspace #window .rail-brand {height:42px}
+}
+
+/* One toolbar. The model receipt belongs to the stream, not to the inbox. */
+.fa-workspace #window:not(.is-minimal) .main-head {
+  background:var(--ws-surface); height:48px; gap:8px; padding:0 12px 0 14px;
+  border-bottom:1px solid var(--ws-line); box-shadow:none;
+}
+.fa-workspace #window.sidebar-collapsed .main-head {padding-left:77px}
+.fa-workspace #window .main-head :is(.icon-btn,#btn-enter-minimal,.runtime-action-btn,#runtime-model) {
+  border:0; background:none; color:var(--ws-muted); border-radius:6px;
+  box-shadow:none; cursor:pointer; margin:0; height:28px;
+}
+.fa-workspace #window .main-head :is(.icon-btn,.runtime-action-btn,#runtime-model,#btn-enter-minimal):hover {
+  background:var(--ws-hover); color:var(--ws-ink);
+}
+.fa-workspace #window #ws-title {font-size:13.5px;font-weight:600;white-space:nowrap}
+.fa-workspace #window .main-head #btn-enter-minimal {font-size:12px;gap:6px;padding:0 6px}
+.fa-workspace #window:not(.is-minimal):not(.zen-mode):not(.ws-detail)[data-workspace-view=stream] #runtime-bar:not([hidden]) {
+  margin:0 0 0 4px; padding:0; width:auto; flex:1 1 auto; min-width:0;
+  display:flex; align-items:center; gap:5px; background:none; border:0; box-shadow:none;
+  height:auto; white-space:nowrap; color:var(--ws-muted);
+}
+.fa-workspace #window #runtime-bar,
+.fa-workspace #window .main-head #runtime-bar :is(.runtime-sep,.runtime-name,.runtime-dot) {display:none}
+.fa-workspace #window .main-head #runtime-bar:not([hidden]) ~ .grow {flex:none}
+.fa-workspace #window:not([data-workspace-view=stream]) .main-head #runtime-bar ~ .grow {flex:1}
+.fa-workspace #window #runtime-bar #runtime-model {
+  min-width:0; max-width:45%; padding:0 6px; text-align:left; font:400 12px var(--sans);
+  text-overflow:ellipsis; overflow:hidden; white-space:nowrap;
+}
+.fa-workspace #window #runtime-model.is-warn {color:var(--amber)}
+.fa-workspace #window .runtime-action-btn {flex:none; padding:0 7px; font-size:12px}
+.fa-workspace #window #btn-clear-stream:not([hidden]) {display:grid;place-items:center;width:28px;padding:0}
+.fa-workspace #window .main-head #toggle-panel {border-left:1px solid var(--ws-line);margin-left:3px;border-radius:0;padding-left:10px;width:36px}
+.fa-workspace #window .main-head #toggle-panel:hover {border-radius:6px}
+.fa-workspace #window .main-head #task-focus-bar {
+  padding:0; border:none; color:var(--ws-ink); background:none; min-width:0; flex:1;
+  justify-content:start; gap:8px;
+}
+.fa-workspace #window #task-focus-id {padding:0;color:var(--ws-muted);font-size:11.5px;border:0;background:none}
+.fa-workspace #window .main-head #task-focus-title {display:none}
+.fa-workspace #window:not(.ws-detail) #task-focus-bar,
+body.fa-workspace #window.ws-detail[data-workspace-view=stream] .main-head #runtime-bar:not([hidden]) {display:none}
+.fa-workspace #window.ws-detail .main-head #task-focus-exit {margin-left:auto}
+.fa-workspace #window #task-focus-exit {border:0;background:none;color:var(--ws-accent);font-size:12px;box-shadow:none;flex:none}
+.fa-workspace #window #task-focus-exit:hover {background:var(--ws-hover)}
+@container workspace (max-width:610px) {
+  .fa-workspace #window #runtime-bar #runtime-model {display:none}
+  .fa-workspace #window:not(.is-minimal) .main-head {gap:4px;padding-right:7px}
+}
+@container workspace (max-width:390px) {
+  .fa-workspace #window .main-head #ws-title {font-size:12px}
+  .fa-workspace #window .main-head .runtime-action-btn {font-size:11px;padding-inline:3px}
+}
+
+/* Main input and conversation stay aligned as the preview opens and closes. */
+.fa-workspace #window:not(.is-minimal) #chat-view {
+  --ws-gutter:clamp(16px,4.5cqi,48px);
+  --ws-reading:790px;
+}
+.fa-workspace #window:not(.is-minimal) #chat-view :is(.chat-scroll,.composer) {padding-inline:var(--ws-gutter)}
+.fa-workspace #window:not(.is-minimal) #chat-view :is(.thread,.composer-inner) {max-width:var(--ws-reading)}
+.fa-workspace #window:not(.is-minimal) #chat-view #composer-box {
+  background:var(--ws-surface); border:1px solid var(--line-strong); box-shadow:var(--ws-shadow);
+  border-radius:15px; padding:13px 13px 10px;
+}
+.fa-workspace #window[data-rail-theme=dark]:not(.is-minimal) #chat-view #composer-box {background:#222327}
+.fa-workspace #window:not(.is-minimal) #chat-view #composer-box:focus-within {
+  border-color:color-mix(in srgb,var(--ws-accent) 46%,var(--ws-line));
+  box-shadow:0 0 0 3px var(--ws-soft),var(--ws-shadow);
+}
+.fa-workspace #window #composer-box textarea {color:var(--ws-ink); font:400 14px/1.6 var(--sans)}
+.fa-workspace #window #composer-box textarea::placeholder {color:var(--ws-muted)}
+.fa-workspace #window:not(.is-minimal) #composer-box .composer-foot {gap:3px}
+.fa-workspace #window:not(.is-minimal) #composer-box :is(.tier-btn,#comp-attach-btn) {
+  color:var(--text-2);background:none;border:0;box-shadow:none;
+  border-radius:7px;height:29px;padding:0 8px;font-size:12.5px;gap:6px;
+}
+.fa-workspace #window:not(.is-minimal) #composer-box :is(.tier-btn,#comp-attach-btn):is(:hover,[aria-expanded=true]) {background:var(--ws-hover)}
+.fa-workspace #window:not(.is-minimal) #composer-box .send {width:32px;height:32px;border-radius:50%}
+.fa-workspace #window:not(.is-minimal) #composer-box .send:disabled {color:var(--ws-muted);background:var(--ws-hover)}
+.fa-workspace #window:not(.is-minimal) #composer-box .send:enabled {background:var(--ws-ink);color:var(--ws-surface)}
+.fa-workspace #window:not(.is-minimal) #composer-box .tier-menu {background:var(--ws-surface);border:1px solid var(--ws-line);border-radius:13px}
+.fa-workspace #window #composer-box #tier-menu {background:var(--ws-surface);border-color:var(--line-strong);border-radius:10px}
+.fa-workspace #window:not(.is-minimal) #composer-box #tier-btn {padding-inline:6px;border-radius:6px;font-size:12px}
+.fa-workspace #window #composer-box #tier-btn:is(:hover,[aria-expanded=true]) {background:var(--ws-hover);color:var(--ws-ink)}
+.fa-workspace #window:not(.is-minimal) #followup-chip {font-size:12px;color:var(--ws-muted)}
+.fa-workspace #window:not(.is-minimal) #followup-chip .followup-pill {border-radius:6px;background:var(--ws-hover);color:var(--text-2)}
+.fa-workspace #window:not(.is-minimal) .thread #live-empty {text-align:center;padding:clamp(42px,22vh,240px) 0 32px}
+.fa-workspace #window .ws-empty-mark {display:block;width:56px;height:56px;margin:0 auto 15px}
+.fa-workspace #window.is-minimal .ws-empty-mark {display:none}
+.fa-workspace #window:not(.is-minimal) #live-empty .le-title {font-size:22px;color:var(--ws-muted);font-weight:550;letter-spacing:-.6px;margin:0 0 9px}
+.fa-workspace #window:not(.is-minimal) #live-empty .le-sub {font-size:13.5px;color:var(--ws-ink)}
+
+/* Shared select controls in task filters and preferences. */
+.fa-workspace #window :is(.ws-board-tools label,.ws-select select) {
+  font:400 12.5px var(--sans); display:flex; align-items:center; gap:7px; padding:0 9px;
+  color:var(--ws-muted); background:var(--ws-list); border:1px solid var(--ws-line); border-radius:7px; height:32px;
+}
+.fa-workspace #window .ws-select {
+  position:relative;display:inline-flex;align-items:center;min-width:0;color:var(--ws-muted);
+}
+.fa-workspace #window .ws-select select {
+  appearance:none;-webkit-appearance:none;box-shadow:none;cursor:pointer;text-overflow:ellipsis;
+  padding:0 32px 0 11px;max-width:100%;line-height:normal;
+}
+.fa-workspace #window .ws-select select:enabled:hover {border-color:var(--line-strong);color:var(--ws-ink)}
+.fa-workspace #window .ws-select select:focus-visible {outline:2px solid var(--ws-accent);outline-offset:2px}
+.fa-workspace #window .ws-select svg {position:absolute;right:10px;pointer-events:none}
+.fa-workspace #window #btn-enter-minimal>span {display:flex}
+.fa-workspace #window :is(.rail,.main-head,.ws-board-tools) button:focus-visible {outline:2px solid var(--ws-accent); outline-offset:-2px}
+@media (prefers-reduced-motion:reduce) {
+  body.fa-workspace #window,body.fa-workspace #window :is(.rail,.panel,.main-head,.view-tab,.task,.ws-nav) {transition:none}
+}
+
+
+.fa-workspace #window #panel-collapse-btn {order:5}
+@media (min-width:731px) {
+  .fa-workspace #window #panel-collapse-btn {display:none}
+}
+@container workspace (max-width:360px) {
+  .fa-workspace #window.ws-detail .main-head #ws-title {display:none}
+}
+/* Native minimum width is 1200. The same document can run in smaller webviews. */
+@media (max-width:1160px) {
+  .fa-workspace #window:not(.is-minimal):not(.zen-mode):not(.panel-closed) {
+    --ws-panel:clamp(338px,37vw,445px);
+  }
+}
+@media (max-width:1010px) {
+  .fa-workspace #window.sidebar-collapsed:not(.is-minimal):not(.zen-mode):not(.panel-closed) {
+    --ws-panel:clamp(328px,44vw,440px);
+  }
+}
+@media (max-width:730px) {
+  .fa-workspace #window:not(.is-minimal):not(.zen-mode):not(.panel-closed) {
+    grid-template-columns:0 0 minmax(0,1fr);
+  }
+  .fa-workspace #window:not(.is-minimal):not(.panel-closed) #panel {
+    border:1px solid var(--ws-line);border-radius:12px;
+  }
+}

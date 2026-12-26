@@ -1,0 +1,178 @@
+/* Task overview already shows the full queue. Keep inbox links and archive access in the rail. */
+#window:not([data-workspace-view=board]) #board-show-archived,
+#window[data-workspace-view=board] #rail-home .sec.tasks,
+#window[data-workspace-view=board] #rail-inbox .rail-inbox-head > svg {display:none}
+#window[data-workspace-view=board] #rail-inbox {flex:none;padding-top:0;border:0;margin:0 0 12px}
+#window[data-workspace-view=board] #rail-inbox-list {max-height:218px;padding-bottom:0}
+#window[data-workspace-view=board] #rail-inbox-list.has-fade:not(:has(.ri-row:focus-visible)) {
+  mask-image:linear-gradient(#000 82%, transparent 100%);
+}
+#window[data-workspace-view=board] #rail-inbox .ri-row {padding:8px 10px}
+#window[data-workspace-view=board] #rail-inbox .ri-txt {padding-left:22px}
+#window[data-workspace-view=board] #seg-inbox-cnt:not([hidden]) {display:inline}
+#window[data-workspace-view=board] #board-show-archived {flex:none;color:var(--ws-muted)}
+#window #board-show-archived[aria-pressed=true] {background:var(--ws-selected)}
+#board-archive-count {margin-left:auto;font-size:12px}
+
+/* The toolbar stays in the window header. Only the task collection scrolls. */
+#board-actions, #board-actions button, .ws-board-tools, #board-filters {
+  display:flex; align-items:center; gap:6px;
+}
+#board-actions {gap:8px}
+#board-actions button, .board-filter, .b-open, .b-agent, .b-action {
+  font:500 12.5px/1.35 var(--sans); border:0; background:none; cursor:pointer;
+  color:var(--ws-muted); padding:6px; border-radius:6px; white-space:nowrap;
+}
+#board-actions button:disabled {opacity:.43;cursor:default}
+#board-actions #board-new {
+  font-size:12px; padding:5px 10px; color:var(--ws-ink); background:var(--ws-surface);
+  border:1px solid var(--line-strong); box-shadow:0 1px 2px #1414210a;
+}
+#board-actions button:enabled:hover, #board-actions #board-new:hover,
+.board-filter:hover, .b-agent:enabled:hover, .b-action:enabled:hover {
+  color:var(--ws-ink);background:var(--ws-hover);
+}
+#window.panel-closed[data-workspace-view=board] #toggle-panel {display:none}
+#window[data-workspace-view=board] .main-head {padding-right:18px}
+#window[data-workspace-view=board]:not(.sidebar-collapsed) .main-head {padding-left:17px}
+#window[data-workspace-view=board] #ws-title {font-size:14px}
+
+.ws-board-tools {
+  padding:11px 18px; border-bottom:1px solid var(--ws-line); flex-wrap:wrap;
+  background:var(--ws-surface);
+}
+.board-filter {padding:7px 10px;font-size:13px}
+.board-filter[aria-pressed=true] {background:var(--ws-selected);color:var(--ws-ink)}
+#window .ws-board-tools .board-compact-state {display:none}
+#window .ws-board-tools label {margin-left:auto; width:159px; min-width:0; padding:4px 8px}
+.ws-board-tools svg {flex:none}
+#window .ws-board-tools label:focus-within {border-color:var(--ws-accent)}
+.ws-board-tools input {background:transparent;border:0;min-width:0;width:100%;color:var(--ws-ink);outline:none;font:400 13px var(--sans)}
+.ws-board-tools input::placeholder {color:var(--ws-muted)}
+/* Let the visible label size the control. WebKit clips the final glyph of a fixed-width select. */
+#window .board-agent-select {
+  flex:none; height:32px; padding:0 24px 0 27px; border-radius:7px;
+  font:500 12.5px/1.35 var(--sans); max-width:164px;
+}
+.board-agent-name {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#window .board-agent-select svg:first-child {left:7px}
+#window .board-agent-select svg:last-child {right:6px}
+#window #ws-board-agent {
+  position:absolute;inset:0;width:100%;height:100%;padding:0;opacity:0;
+}
+#window .board-agent-select:has(select:focus-visible) {outline:2px solid var(--ws-accent);outline-offset:2px}
+#window .board-agent-select:hover {background:var(--ws-hover);color:var(--ws-ink)}
+#window #ws-board-agent option {background:var(--ws-surface)}
+#board-view .subview-scroll {padding:0; background:var(--ws-list); overflow:auto; overscroll-behavior:contain}
+#board-summary:empty {display:none}
+#board-summary {
+  display:grid; place-items:center; min-height: min(330px, 50vh); padding:24px;
+  color:var(--ws-muted); font-size:13px; text-align:center;
+}
+#board-cols {display:grid;align-items:start;align-content:start;padding:5px 16px 26px;gap:13px}
+/* Reserve four desktop tracks even when filtering leaves fewer groups. */
+#board-view[data-layout=columns] #board-cols {
+  --board-track:23%;
+  grid-template-columns:repeat(auto-fill,minmax(min(100%,max(207px,var(--board-track))),1fr));
+}
+#board-view[data-layout=columns] #board-cols:has(> :nth-child(5)) {--board-track:18%}
+.board-col {min-width:0}
+.board-col-head {
+  display:flex; align-items:center; gap:7px; margin:0; min-height:43px; padding:0 3px;
+  font:600 13px/1.5 var(--sans); color:var(--ws-ink);
+}
+.board-col-cnt {font:400 12px/1 var(--sans);color:var(--ws-muted)}
+.b-state {
+  display:grid;place-items:center; width:14px; height:14px; flex:none; border-radius:50%;
+  color:white; background:var(--ws-muted); font:700 10px/1 var(--sans);
+}
+.b-state svg {width:10px;height:10px}
+[data-lane=waiting] .b-state {background:#8871e6}
+[data-lane=waiting] .b-state svg {fill:currentColor}
+[data-lane=running] .b-state {border:2px solid #498fe6; background:transparent; border-top-color:transparent; transform:rotate(45deg)}
+[data-lane=review] .b-state {border:1.5px solid #ef9e1a; background:none}
+[data-lane=review] .b-state::before {content:'';width:8px;height:8px;border-radius:50%; background:linear-gradient(90deg,transparent 50%,#ef9e1a 50%)}
+[data-lane=other] .b-state {background:#d05446}
+[data-lane=other] .b-state::before {content:'!'}
+[data-lane=completed] .b-state {background:#737be4}
+[data-lane=completed] .b-state svg {width:12px;height:12px}
+
+.b-card {
+  position:relative; padding:9px 11px 8px; border:1px solid var(--ws-line); border-radius:10px;
+  background:var(--ws-surface); box-shadow:0 1px 2px #12132006; margin-bottom:9px;
+  transition:border-color .14s, box-shadow .14s;
+}
+.b-card:hover {border-color:var(--line-strong);box-shadow:0 3px 12px #1518270a}
+.b-open {
+  display:block;width:100%; min-width:0; padding:4px 1px; font-weight:400;
+  color:var(--ws-ink);text-align:left;white-space:normal;
+}
+/* The primary button covers the card. Agent, routing and task actions remain siblings. */
+.b-open::after {content:''; position:absolute; inset:0; border-radius:inherit}
+.b-open:focus-visible {outline:0}
+.b-open:focus-visible::after {outline:2px solid var(--ws-accent);outline-offset:1px}
+.b-card-top, .b-card-foot {
+  display:flex;align-items:center;min-width:0;gap:7px;color:var(--ws-muted);font:400 11.5px/16px var(--sans);
+}
+.b-status,.b-card-id,.b-agent-name {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.b-status {margin-left:auto;flex:none;max-width:50%}
+.b-source, .b-source svg, .b-card .ib-source-logo, .b-card .ib-source-logo :is(img,svg) {width:14px;height:14px;flex:none}
+.b-card .ib-source-logo .ib-git {color:#4487ee}
+.b-card .ib-source-logo .brand-svg {color:var(--ws-ink);fill:currentColor}
+.b-copy {display:block;min-width:0}
+.b-card-title,.b-excerpt {
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
+  overflow:hidden; overflow-wrap:anywhere;
+}
+.b-card-title {font:600 13.5px/1.55 var(--sans);margin-top:10px}
+.b-excerpt {font:400 12px/1.6 var(--sans); margin-top:4px; color:var(--ws-muted)}
+.b-card-foot {margin-top:4px; gap:4px; flex-wrap:nowrap}
+.b-agent,.b-model,.b-action {position:relative}
+.b-agent {
+  display:flex; min-width:0; align-items:center; gap:5px; padding:5px 3px; margin-left:-1px;
+  color:var(--text-2); font-size:11.5px;
+}
+.b-agent:disabled {cursor:default}
+#board-view .rt-ico, #board-view .rt-ico :is(img,svg) {display:block;flex:none;width:15px;height:15px;object-fit:contain}
+#board-view .b-model {margin:0; flex:none; font-size:11px; white-space:nowrap; color:var(--ws-muted)}
+#board-view .b-model.is-mismatch {color:var(--amber)}
+#board-view .b-model.rp-link:hover {color:var(--ws-accent)}
+.b-model svg {width:13px;height:13px}
+.b-time {margin-left:auto;font-size:11px;flex:none;white-space:nowrap;color:var(--faint)}
+.b-action {display:grid;place-items:center;flex:none;opacity:.52;width:22px;height:26px;padding:0}
+.b-action svg {width:14px;height:14px}
+.b-action:disabled {cursor:default;opacity:.32}
+.b-card:hover .b-action:enabled,.b-action:focus-visible {opacity:1}
+.b-card :is(.b-action,.b-agent,.b-model):focus-visible {outline:2px solid var(--ws-accent);outline-offset:0}
+
+#board-view[data-layout=list] #board-cols {display:block;padding:0 0 20px}
+#board-view[data-layout=list] .board-col-head {min-height:39px;padding:0 20px;border-bottom:1px solid var(--ws-line)}
+#board-view[data-layout=list] .b-card {
+  display:flex;align-items:center;gap:14px;padding:3px 16px;margin:0;box-shadow:none;
+  border:0; border-bottom:1px solid var(--ws-line); border-radius:0;
+}
+#board-view[data-layout=list] .b-card:hover {background:var(--ws-list)}
+#board-view[data-layout=list] .b-open {display:flex;align-items:center;gap:18px;padding-block:9px}
+#board-view[data-layout=list] .b-card-top {width:152px;flex:none}
+#board-view[data-layout=list] :is(.b-card-title,.b-excerpt) {-webkit-line-clamp:1}
+#board-view[data-layout=list] .b-card-title {margin:0;font-weight:550}
+#board-view[data-layout=list] .b-card-foot {margin:0;flex:0 0 234px}
+
+@container workspace (max-width:755px) {
+  #board-filters {display:none}
+  #window .ws-board-tools .board-compact-state {display:inline-flex}
+  #board-view[data-layout=list] :is(.b-card,.b-open) {display:block}
+  #board-view[data-layout=list] .b-card-top {width:100%;margin-bottom:5px}
+  #board-view[data-layout=list] .b-card-foot {padding-bottom:5px}
+}
+@container workspace (max-width:490px) {
+  #window[data-workspace-view=board] .main-head {padding-right:8px;gap:3px}
+  #board-actions {gap:3px}
+  #board-actions span {display:none}
+  .ws-board-tools {padding:9px 10px;gap:4px}
+  #window .ws-board-tools label {flex:1 1 76px}
+  #window .ws-board-tools .board-compact-state select {padding:0 19px 0 6px}
+  #window .board-compact-state svg {right:4px}
+  #window .board-agent-select {max-width:145px}
+  #board-cols {padding-inline:11px;row-gap:0}
+}

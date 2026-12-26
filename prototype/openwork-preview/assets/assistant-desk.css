@@ -1,0 +1,84 @@
+#fa-desk {
+  --desk-paper: var(--card); --desk-tint: color-mix(in srgb,var(--accent) 7%,var(--card));
+  margin:auto; padding:0; width:min(520px,94vw); height:fit-content;
+  max-height:min(740px,88dvh); max-width:calc(100vw - 28px); border:1px solid var(--line-strong);
+  border-radius:18px; background:var(--desk-paper); color:var(--text); box-shadow:0 15px 65px #15243829;
+  font-size:13px; line-height:1.6; -webkit-app-region:no-drag;
+}
+#fa-desk[open] {display:flex;flex-direction:column}
+#fa-desk::backdrop {background:rgba(16,26,42,.18)}
+#fa-desk :is(button,input), #desk-suggestions button { font:inherit; color:inherit; min-width:0 }
+#fa-desk button, #desk-suggestions button { appearance:none; cursor:pointer; border:0; padding:5px 11px; border-radius:9px; background:var(--hover); flex:none }
+#fa-desk :is(button,input):focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+#fa-desk button:hover {background:var(--active)}
+#fa-desk button:disabled {opacity:.5}
+#fa-desk .desk-head {padding:20px 24px 16px;border-bottom:1px solid var(--line)}
+#fa-desk h2 {font-size:20px;font-weight:630;letter-spacing:-.4px;margin:0;flex:1}
+#fa-desk .desk-tabs {display:flex;gap:6px;margin-top:14px}
+#fa-desk .desk-tabs button {background:transparent;color:var(--muted);font-weight:500}
+#fa-desk .desk-tabs button[aria-pressed=true] {background:var(--desk-tint);color:var(--accent)}
+#fa-desk .desk-body {padding:0 24px 28px;overflow:auto;overscroll-behavior:contain}
+#fa-desk .desk-row {display:flex;align-items:center;gap:8px;min-width:0;overflow-wrap:anywhere}
+#fa-desk .desk-body .desk-row {padding:11px 0;border-bottom:1px solid var(--line)}
+#fa-desk .desk-body .desk-row:last-child {border-bottom:0}
+#fa-desk .desk-copy {flex:1;min-width:0;white-space:pre-line}
+#fa-desk .desk-hint {font-size:12px;color:var(--muted);line-height:1.65;overflow-wrap:anywhere;margin:4px 0;white-space:pre-line}
+#fa-desk h3 {font-size:14px;margin:23px 0 4px;font-weight:600}
+#fa-desk .desk-error {color:var(--amber);font-size:12px}
+#fa-desk .desk-error:not(:empty) {padding-top:8px}
+.rail .fa-group {font-size:11px;font-weight:550;color:var(--muted);padding:12px 10px 4px}
+.rail .fa-group.attention, .rail .task .task-meta.fa-needs {color:var(--amber)}
+#desk-open {white-space:nowrap}
+#fa-desk .desk-head [aria-label="关闭"] { width:28px; height:28px; padding:0; font-size:19px; line-height:1; border-radius:50%; color:var(--muted); }
+#fa-desk .desk-tabs { background:var(--surface-warm); border-radius:12px; border:1px solid var(--line); gap:3px; padding:3px; }
+#fa-desk .desk-tabs button { flex:1; white-space:nowrap; }
+#fa-desk .desk-tabs button[aria-pressed=true] { background:var(--card); box-shadow:0 1px 3px #0001; color:var(--text); }
+#fa-desk :is(button,select,input):focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+#fa-desk .desk-body { min-height:0; }
+#fa-desk .desk-copy { line-height:1.55; }
+#fa-desk .desk-copy .desk-hint { margin:4px 0 0; }
+#fa-desk .desk-body>.desk-hint:first-child { margin-top:18px; }
+
+/* Keep reports compact, including on days without finished tasks. */
+#fa-desk .desk-tabs:empty { display:none }
+#fa-desk .desk-tabs button { padding:6px 12px }
+#fa-desk .desk-body { padding-bottom:20px }
+#fa-desk .desk-body h3 { overflow-wrap:anywhere }
+#fa-desk.is-report .desk-head { padding-bottom:0; border:0 }
+#fa-desk.is-report .desk-body { min-height:min(184px,38dvh) }
+#fa-desk .desk-body .report-meta { justify-content:space-between; color:var(--muted); font-size:12px; padding:14px 0 }
+#fa-desk .report-meta button { color:var(--accent); background:transparent; font-weight:550; padding:3px 6px; margin-right:-6px }
+#fa-desk .report-meta button:hover { background:var(--desk-tint) }
+#fa-desk.is-report h3 { font-size:12px; color:var(--muted); margin:17px 0 3px; font-weight:550 }
+#fa-desk.is-report h3 span { margin-left:7px; font-variant-numeric:tabular-nums; font-weight:400 }
+#fa-desk .report-task { display:flex; text-align:left; align-items:center; gap:12px; padding:9px 10px; width:calc(100% + 20px); margin:0 -10px; font-size:14px; overflow-wrap:anywhere; background:transparent }
+#fa-desk .report-task .desk-hint { font-size:13px; margin:3px 0 0 }
+#fa-desk button.report-task:hover { background:var(--hover) }
+#fa-desk button.report-task::after { content:''; width:6px; height:6px; border:solid var(--faint,var(--muted)); border-width:1.5px 1.5px 0 0; transform:rotate(45deg); margin-right:3px }
+#fa-desk .report-empty { text-align:center; color:var(--muted); margin:50px 0 40px }
+#fa-desk .desk-body:not(:has(.report-meta)) { padding-top:6px }
+
+.desk-pref { display:flex; gap:20px; align-items:center; justify-content:space-between; padding:16px 0; font-size:14px; cursor:pointer }
+.desk-pref small { display:block; color:var(--muted); line-height:1.55; font-size:12px; margin-top:4px }
+.desk-pref .d-toggle input, .d-toggle #jm-local-filter { inset:0; height:100%; width:100%; margin:0; cursor:pointer; z-index:1 }
+#desk-suggestions .desk-row,.jm-demo .desk-row { display:flex; font-size:13px; align-items:center; gap:10px; padding:8px 0 }
+#desk-suggestions .desk-copy,.jm-demo .desk-copy { flex:1; overflow-wrap:anywhere }
+#desk-suggestions .desk-hint,.jm-demo .desk-hint { font-size:12px; color:var(--muted) }
+#desk-suggestions:not(:empty) { margin:0 0 24px }
+.jm-demo { color:var(--muted); padding:6px 0 12px; font-size:12px }
+.jm-demo summary { color:var(--accent); cursor:pointer }
+#jm-example { margin:6px 0 }
+#window[data-rail-theme=dark] #fa-desk .desk-tabs button[aria-pressed=true] { background:var(--active) }
+@media print {
+  body:has(#fa-desk.is-report[open]), body:has(#fa-desk.is-report[open]) #window,
+  #fa-desk.is-report[open], #fa-desk.is-report .desk-body {
+    display:block!important; position:static!important; overflow:visible!important; width:auto!important;
+    height:auto!important; max-height:none!important; box-shadow:none!important; border:0!important;
+    color:#111!important; background:white!important; margin:0!important; transform:none!important;
+  }
+  #window:has(#fa-desk.is-report[open]) > :not(#fa-desk),
+  #fa-desk.is-report .desk-tabs, #fa-desk.is-report .desk-head button, #fa-desk .report-meta button,
+  #fa-desk.is-report .report-task::after { display:none!important }
+  #fa-desk.is-report .report-task { break-inside:avoid }
+  #fa-desk.is-report::backdrop { background:white }
+}

@@ -1,0 +1,165 @@
+/* Measure the available centre pane. Each sidebar can open independently. */
+.main { container: workspace / inline-size; }
+.main-head > :is(button, nav), .runtime-dot { flex-shrink: 0; }
+.main-head .minimal-enter-btn { white-space: nowrap; }
+.runtime-bar .runtime-item { flex: 0 1 auto; }
+.sv-head { align-items: center; flex-wrap: wrap; gap: 12px; }
+.sv-head > :first-child { flex: 1 1 300px; min-width: 0; }
+.sv-head p { line-height: 1.65; overflow-wrap: anywhere; }
+.sv-head .ib-tools { flex: none; }
+.sv-head .set-btn, .drawer .set-btn { height: 31px; padding-inline: 12px; white-space: nowrap; }
+.sv-head h2 { display:flex; gap:9px; align-items:center; }
+.sv-head .view-badge { display:inline-flex; justify-content:center; align-items:center; }
+.board-col:has(> .b-empty) { min-height: 112px; }
+.board-col .b-empty { padding: 14px 6px; }
+.board-col-head { gap: 8px; }
+.b-card-id { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.b-card-top, .b-card-foot { width:100%; }
+.b-card-foot { flex-wrap:wrap; }
+
+/* Source setup */
+#inbox-start { max-width: 528px; margin: clamp(24px, 7vh, 68px) auto 0; }
+#inbox-start h3 { font-size: 17px; margin: 0; font-weight: 600; }
+#inbox-start p { color: var(--muted); margin: 6px 0 18px; line-height: 1.6; font-size: 13px; }
+.ib-connect-list {
+  background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding:8px;
+  box-shadow: 0 2px 6px #15161605; overflow: hidden;
+}
+.ib-connect-list button {
+  width: 100%; display: grid; grid-template-columns: 32px minmax(0,1fr) 16px;
+  align-items: center; gap: 14px; padding:12px; border-radius:12px; text-align: left;
+  color: var(--text); font: 600 14px/1.45 var(--sans); background:none; border:1px solid transparent;
+  transition:background-color .14s ease, border-color .14s ease;
+}
+.ib-connect-list button:hover, .ib-connect-list button:focus-visible { background:var(--hover); outline-offset:-3px; }
+.ib-connect-list small { display:block; font-size:12px; font-weight:400; margin:0; color:var(--muted); }
+.ib-connect-list button > :first-child { justify-self:center; width:27px; height:27px; border-radius:6px; }
+.ib-connect-list button > :last-child { width:16px; height:16px; color:var(--faint); }
+.ib-connect-list .ib-git { color:var(--accent); }
+.ib-tabs, .ib-acts, .ib-src, .ib-top, .ib-foot, .ib-quote-head { flex-wrap:wrap; }
+.ib-top, .ib-foot { row-gap: 8px; }
+.ib-src { min-width:0; gap:6px; }
+.ib-src > span, .ib-meta-line, .ib-quote, .ib-note-preview { overflow-wrap:anywhere; }
+.ib-acts > button, .ib-tab, .ib-prio-pill { white-space:nowrap; flex:none; }
+.ib-note-box input { min-width:0; }
+.ib-scope { line-height: 18px; }
+.inbox-hint { line-height:1.65; color: var(--muted); margin: 12px 0 18px; }
+
+/* Trigger drawers share one rhythm for labels, help, and inputs. */
+#trigger-drawer .drawer-src-tabs {
+  flex:none; margin:14px 22px 0; padding:3px; border:1px solid var(--line);
+  background:var(--surface-warm); gap:2px;
+}
+.drawer-src-tab { flex:1; font-size:12.5px; font-weight:550; }
+.drawer-scroll { scroll-padding:18px; overscroll-behavior:contain; }
+.drawer .d-section { margin:0 0 22px; }
+.drawer .d-label { display:block; font-size:12px; letter-spacing:0; line-height:18px; }
+.drawer .d-section > .d-label { font-size:13px; color:var(--text); margin:0 0 9px 2px; }
+.drawer .d-row { padding:10px 0; line-height:20px; }
+.drawer .d-row-copy { gap:3px; }
+.drawer .d-row-sub, .drawer .d-note, .drawer .d-status-sub {
+  font-size:12px; line-height:18px; color:var(--muted); overflow-wrap:anywhere;
+}
+.drawer .d-status-sub { white-space:normal; }
+.drawer .d-input, .drawer .d-textarea { display:block; font-size:13px; }
+.drawer .d-rt-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.drawer .d-rt-opt { min-width:0; }
+.d-toggle input:focus-visible + .d-toggle-track { outline:2px solid var(--accent); outline-offset:3px; }
+.lookup-card .d-row { min-height:22px; padding:0; border:0; font-weight:550; }
+.lookup-card p { margin:7px 0 14px; }
+.lookup-fields { padding-top:14px; border-top:1px solid var(--line); display:grid; gap:5px; }
+.lookup-fields label { font-size:13px; line-height:20px; font-weight:500; }
+.lookup-fields code { font:12px var(--mono); color:var(--text-2); }
+.lookup-fields textarea { margin-top:5px; min-height:74px; }
+.lookup-foot { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:12px; }
+.lookup-foot .set-btn { color:var(--accent); }
+
+/* Keep both sidebar toggles reachable at the minimum desktop width. */
+@container workspace (max-width: 720px) {
+  .subview-scroll { padding:22px 18px 32px; }
+  .main-head { padding-inline:14px; gap:6px; }
+  .main-head .minimal-enter-btn { margin-right:0; }
+  .view-tab { padding-inline:8px; gap:4px; }
+  .runtime-bar { margin:10px 16px 0; }
+  .board-cols { grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+  .board-col { min-height:0; }
+  .ib-card { padding:14px; }
+  .ib-acts { gap:6px; }
+  .ib-foot .ib-scope { width:100%; }
+  .inbox-toolbar { gap:10px; }
+}
+@container workspace (max-width: 610px) {
+  .main-head .view-tab svg { display:none; }
+  .main-head .view-tab { font-size:12px; padding-inline:7px; }
+  .main-head .minimal-enter-btn { font-size:11px; gap:4px; padding-left:7px; }
+  .runtime-bar { flex-wrap:wrap; height:auto; gap:7px; padding:8px 10px; border-radius:14px; }
+  .runtime-bar .runtime-item { max-width:calc(100% - 150px); }
+  .runtime-bar .runtime-spacer { display:none; }
+  .runtime-bar .runtime-local { margin-right:2px; }
+  .runtime-bar::before { content:""; order:1; flex-basis:100%; height:0; margin-block:-3px; }
+  .runtime-bar button { order:2; font-size:11.5px; padding-inline:8px; }
+  .sv-head .ib-tools { gap:6px; }
+  .board-cols { grid-template-columns:1fr; }
+}
+@container workspace (max-width: 490px) {
+  .main-head { padding-inline:8px; gap:3px; }
+  .main-head .minimal-enter-btn { padding:4px 6px; }
+  .ib-acts > button { padding-inline:10px; }
+}
+
+/* OpenWork SettingsListItem, SettingsInset, SettingsNotice and RefreshButton.
+   Adapted for the DOM shell. See OpenWork-LICENSE.txt. */
+.ib-connect-list button:hover { border-color:var(--line); }
+.ib-connect-list button span { display:flex; min-width:0; flex-direction:column; gap:4px; padding-right:16px; }
+#inbox-full-list .b-empty {
+  border:1px dashed var(--line-strong); border-radius:16px; margin-top:14px;
+  text-align:center; padding:24px 16px; color:var(--muted); font-size:13px;
+}
+#inbox-view .ib-refresh {
+  background:transparent; color:var(--muted); border:0; width:32px; height:32px; border-radius:9px;
+  display:inline-grid; place-items:center;
+}
+#inbox-view .ib-refresh:hover { background:var(--hover); color:var(--text); }
+.ib-refresh svg { width:16px; height:16px; }
+@media (prefers-reduced-motion:no-preference) {
+  .ib-refresh[aria-busy=true] svg { animation:ib-sync .85s linear infinite; }
+}
+@keyframes ib-sync { to { transform:rotate(-360deg); } }
+#inbox-view .ib-tabs { gap:14px; flex-wrap:wrap; }
+#inbox-view .ib-tab {
+  border:0; border-radius:0; padding:0 2px; position:relative; font-size:13px;
+}
+#inbox-view .ib-tab.is-active { background:transparent; color:var(--text); }
+#inbox-view .ib-tab.is-active::after {
+  content:''; position:absolute; bottom:-11px; inset-inline:0; height:2px;
+  background:var(--accent); border-radius:2px;
+}
+#inbox-view .inbox-toolbar { margin-bottom:14px; }
+#inbox-view .ib-prio-pill { height:27px; padding-inline:10px; font-size:12px; font-weight:500; }
+#inbox-view .ib-card { box-shadow:none; border-color:var(--line); }
+#inbox-view .ib-src { font-weight:550; }
+#inbox-view .ib-src-tag { white-space:normal; }
+#inbox-view .ib-note-preview { line-height:1.6; padding:8px 12px; border-radius:12px; border:1px solid var(--accent-border); }
+#inbox-view .ib-quote-head { margin-bottom:5px; }
+#inbox-view .ib-quote-head:empty { display:none; }
+#inbox-view .ib-meta-line { font-size:12px; line-height:18px; color:var(--muted); }
+#inbox-view .ib-meta-line:empty { display:none; }
+#inbox-view .ib-title-text { font-size:14px; line-height:21px; font-weight:600; }
+#inbox-view .ib-quote.is-single { border:0; padding:0; margin:0; }
+#inbox-view .is-single .ib-quote-group { border:0; padding:0; }
+#inbox-view .ib-foot { padding-top:4px; }
+@container workspace (max-width: 790px) {
+  #inbox-view .ib-tabs { width:100%; justify-content:flex-start; gap:12px; }
+  #inbox-view .ib-tab.is-active::after { bottom:-4px; }
+  #inbox-view .sv-head>:first-child { flex-basis:205px; }
+}
+@container workspace (max-width: 545px) {
+  #inbox-view .ib-tabs { justify-content:space-between; }
+  #inbox-view .ib-foot .ib-scope { display:none; }
+  .runtime-bar .runtime-local { margin-left:auto; }
+}
+
+.panel-tabs .ptabs { min-width:0; max-width:44%; }
+.panel-tabs .ptab { width:100%; }
+.panel-tabs .ptab .label { text-overflow:ellipsis; }
+.composer-inner:has(.new-result:not([hidden])) .scroll-bottom-btn { display:none; }

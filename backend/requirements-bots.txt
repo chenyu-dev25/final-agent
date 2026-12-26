@@ -1,0 +1,3 @@
+# Optional dependencies for the desktop bot inbox. Feishu also uses protobuf.
+websockets==16.0
+protobuf==6.32.0

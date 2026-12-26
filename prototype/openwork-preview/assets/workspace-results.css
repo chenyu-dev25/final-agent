@@ -1,0 +1,244 @@
+/* Conversation and task detail. Leave the timeline, focus filter and
+   composer positioning to the workspace. */
+.fa-workspace #window .thread .task-detail {
+  margin:0 0 20px; padding:0 0 18px; border:0; border-bottom:1px solid var(--ws-line);
+  border-radius:0; background:none; box-shadow:none;
+}
+.fa-workspace #window .task-detail-head { gap:6px 14px }
+.fa-workspace #window .task-detail-title {
+  flex:1 1 240px; font-size:21px; line-height:1.42; font-weight:640; letter-spacing:-.025em;
+  text-wrap:pretty;
+}
+.fa-workspace #window .task-detail-state {
+  border-radius:6px; padding:3px 7px; font:500 12px/18px var(--sans);
+  background:var(--ws-hover); color:var(--text-2);
+}
+.fa-workspace #window .task-detail-meta { gap:4px 17px; margin:11px 0 0 }
+.fa-workspace #window .task-detail-meta > div { display:flex; align-items:baseline; gap:6px }
+.fa-workspace #window .task-detail-meta :is(dt,dd) { font:400 12px/19px var(--sans); margin:0 }
+.fa-workspace #window .task-detail-meta dt { flex:none }
+.fa-workspace #window .task-detail-meta dd { min-width:0; font-weight:500 }
+.fa-workspace #window .task-detail .native-session {
+  display:inline-flex; vertical-align:top; margin:11px 8px 0 0; max-width:100%; overflow-wrap:anywhere;
+}
+.fa-workspace #window .thread .native-open {
+  padding:5px 8px; border:1px solid var(--ws-line); border-radius:7px;
+  background:var(--ws-list); color:var(--text-2); font-weight:500;
+}
+.fa-workspace #window .thread .task-session-link {
+  padding:10px 12px; border-radius:8px; background:var(--ws-list);
+  grid-template-columns:20px minmax(0,1fr) auto;
+}
+.fa-workspace #window .thread .task-session-icon {
+  width:20px; height:20px; background:none; color:var(--ws-muted);
+}
+.fa-workspace #window .thread .task-session-meta { color:var(--ws-muted); font-size:12px }
+.fa-workspace #window .thread :is(a.task-session-link,.native-open):is(:hover,:focus-visible) {
+  background:var(--ws-hover); border-color:var(--line-strong); color:var(--ws-ink);
+}
+.fa-workspace .task-session-dialog {
+  background:var(--ws-surface); color:var(--ws-ink); border-radius:12px; border-color:var(--ws-line);
+}
+.fa-workspace .task-session-dialog header { font-size:13px; overflow-wrap:anywhere }
+.fa-workspace .task-session-dialog header button { flex:none }
+
+/* Distinguish an incoming brief from a worker's answer without a second
+   message card. Full filenames, long words and markdown stay inside the pane. */
+.fa-workspace #window:not(.is-minimal) .thread .bubble-user {
+  max-width:min(92%,620px); padding:9px 14px; color:var(--ws-ink); background:var(--ws-selected);
+  border-radius:15px;
+}
+.fa-workspace #window .thread .user-images { max-width:100% }
+.fa-workspace #window .thread .user-images button:hover { border-color:var(--ws-accent) }
+.fa-workspace #window .thread .user-editor { border-radius:11px; box-shadow:none }
+.fa-workspace #window .thread .router-progress {
+  border:0; padding:2px 0; background:none; font-size:12px; overflow-wrap:anywhere;
+}
+.fa-workspace #window .thread .ack-route-badge {
+  padding:1px 6px; background:var(--ws-soft); color:var(--ws-accent); border:none; border-radius:5px;
+}
+.fa-workspace #window .thread .router-delivery.is-located {
+  outline:1px solid var(--ws-line); outline-offset:7px; border-radius:4px;
+}
+.fa-workspace #window .thread.is-focused .router-delivery.is-located {
+  outline:none;
+}
+.fa-workspace #window .thread .delivery-heading {
+  align-items:center; gap:5px 10px; margin:0 0 8px; font:400 12px/18px var(--sans);
+}
+.fa-workspace #window .thread .delivery-heading[hidden] { display:none }
+.fa-workspace #window .thread .delivery-task {
+  order:-2; flex-basis:100%; max-width:100%; font:550 13px/20px var(--sans);
+  color:var(--ws-ink); text-underline-offset:3px;
+}
+.fa-workspace #window .thread.is-focused .task-detail ~ .router-delivery .delivery-task { display:none }
+.fa-workspace #window .thread .delivery-worker {
+  order:-1; color:var(--ws-ink); font:600 14px/20px var(--sans); gap:7px; padding:0;
+}
+.fa-workspace #window .thread .delivery-worker::before { content:none }
+.fa-workspace #window .thread .delivery-heading .rt-ico { width:20px; height:20px }
+.fa-workspace #window .thread .delivery-worker > .ico { color:var(--ws-muted); margin-left:-3px }
+.fa-workspace #window .thread :is(button.delivery-worker,.delivery-task):is(:hover,:focus-visible) { color:var(--ws-accent) }
+.fa-workspace #window .thread .delivery-model { line-height:18px }
+.fa-workspace #window .thread .delivery-time { font-size:11.5px }
+.fa-workspace #window .thread .router-delivery.is-failed .delivery-heading { color:var(--amber) }
+.fa-workspace #window:not(.is-minimal) .thread :is(.bubble-user,.user-editor textarea,.bubble-assistant) {
+  font:400 14px/1.75 var(--sans); letter-spacing:0;
+}
+.fa-workspace #window .thread .bubble-assistant {
+  min-width:0; overflow-wrap:anywhere;
+}
+.fa-workspace #window .thread .bubble-assistant :is(p,li) { line-height:inherit }
+.fa-workspace #window .thread .bubble-assistant :is(a,img,pre,.fa-rich-artifact) { max-width:100% }
+.fa-workspace #window .thread .bubble-assistant .fa-file-link { white-space:normal; overflow-wrap:anywhere }
+.fa-workspace #window .thread .bubble-assistant a { color:var(--ws-accent); text-underline-offset:3px }
+.fa-workspace #window .thread .bubble-assistant a:hover { text-decoration:underline }
+.fa-workspace #window .thread .bubble-assistant :not(pre) > code {
+  font-size:.91em; color:var(--ws-ink); background:var(--ws-hover); border-radius:4px;
+}
+.fa-workspace #window .thread .fa-rich-metrics {
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,126px),1fr)); gap:8px;
+}
+.fa-workspace #window .thread :is(.fa-metric-card,.fa-rich-artifact) {
+  border-radius:8px; border-color:var(--ws-line); background:var(--ws-list); transform:none; box-shadow:none;
+}
+.fa-workspace #window .thread .fa-metric-card { min-width:0; padding:10px 12px }
+.fa-workspace #window .thread :is(.fa-metric-sub,.fa-art-title) {
+  white-space:normal; line-height:1.55; overflow-wrap:anywhere;
+}
+.fa-workspace #window .thread .fa-metric-sub { color:var(--ws-muted) }
+.fa-workspace #window .thread .fa-action-btn { max-width:100%; border-radius:7px; overflow-wrap:anywhere }
+.fa-workspace #window .thread .fa-art-head { flex-wrap:wrap; gap:6px; background:var(--ws-list) }
+.fa-workspace #window .thread .fa-art-tools { margin-left:auto; flex-wrap:wrap; max-width:100% }
+.fa-workspace #window .thread .fa-art-code { background:var(--ws-surface); color:var(--ws-ink) }
+.fa-workspace #window .thread .fa-art-code > code {
+  padding:0; border:0; color:inherit; background:transparent; font:inherit;
+}
+.fa-workspace #window .thread .fa-code-block {
+  background:var(--ws-list); border:1px solid var(--ws-line); border-radius:8px; box-shadow:none;
+}
+.fa-workspace #window .thread .fa-code-head { background:var(--ws-hover) }
+.fa-workspace #window .thread .bubble-assistant table {
+  display:block; width:fit-content; max-width:100%; overflow-x:auto; border-radius:8px; border-color:var(--ws-line);
+  background:var(--ws-surface); font-size:13px;
+}
+.fa-workspace #window .thread .bubble-assistant :is(td,th) {
+  min-width:7em; padding:7px 10px; text-align:left; vertical-align:top;
+}
+.fa-workspace #window .thread .bubble-assistant th { background:var(--ws-list); border-color:var(--ws-line) }
+.fa-workspace #window .thread :is(.router-actions,.tool-permission footer) { flex-wrap:wrap; padding-left:0 }
+.fa-workspace #window .thread .msg-action:hover { background:var(--ws-hover); color:var(--ws-ink) }
+.fa-workspace #window .thread .ver-bar {
+  border-radius:8px; background:var(--ws-list); overflow-wrap:anywhere;
+}
+.fa-workspace #window .thread .ver-head { gap:5px 8px }
+.fa-workspace #window .thread .ver-sum { flex-basis:130px; line-height:1.55 }
+.fa-workspace #window .thread :is(.ver-pill,.ver-rework-btn) { border-radius:6px; height:25px }
+.fa-workspace #window .thread .ver-pill:is(:hover,[aria-expanded=true]) { border-color:currentColor }
+.fa-workspace #window .thread .ver-rework-btn {
+  background:var(--ws-surface); border-color:var(--ws-line); color:var(--ws-ink);
+}
+.fa-workspace #window .thread .ver-rework-btn:hover { background:var(--ws-hover) }
+.fa-workspace #window[data-rail-theme=dark] .thread .ver-chk.ok { color:#71caa2 }
+.fa-workspace #window[data-rail-theme=dark] .thread .ver-chk.bad { color:#ff938e }
+.fa-workspace #window .thread :is(.worker-original,.fa-review) {
+  margin:11px 0 0; overflow-wrap:anywhere;
+}
+.fa-workspace #window .thread :is(.worker-original,.fa-review) > summary {
+  padding:2px 0; font-size:12px; font-weight:450; line-height:20px; max-width:100%;
+}
+.fa-workspace #window .thread :is(.worker-original,.fa-review) > summary:hover { color:var(--ws-ink) }
+.fa-workspace #window .thread .worker-original[open] > div { margin-top:8px }
+.fa-workspace #window .thread .worker-original pre {
+  padding:12px 14px; font:12.5px/1.72 var(--mono); color:var(--text-2);
+  background:var(--ws-list); border-radius:8px;
+}
+
+/* A set of outputs shares a single list outline. */
+.fa-workspace #window .thread .router-artifacts { margin-top:14px; gap:0 }
+.fa-workspace #window .thread .file-card {
+  gap:9px; margin:0; padding:10px 12px; background:var(--ws-list); box-shadow:none;
+  border:1px solid var(--ws-line); border-radius:8px; transition:background-color .12s;
+}
+.fa-workspace #window .thread .router-artifacts .file-card + .file-card {
+  border-top:0; border-top-left-radius:0; border-top-right-radius:0;
+}
+.fa-workspace #window .thread .router-artifacts .file-card:not(:last-child) {
+  border-bottom-left-radius:0; border-bottom-right-radius:0;
+}
+.fa-workspace #window .thread .file-card:is(:hover,:focus-visible) {
+  background:var(--ws-hover); transform:none;
+}
+.fa-workspace #window .thread .file-card-icon {
+  width:20px; height:20px; border:0; background:none; color:var(--text-2);
+}
+.fa-workspace #window .thread .file-card-copy { flex-flow:row wrap; gap:2px 12px; align-items:baseline }
+.fa-workspace #window .thread .file-card-name {
+  margin-right:auto; font:500 12.5px/19px var(--mono); white-space:normal; overflow-wrap:anywhere;
+}
+.fa-workspace #window .thread :is(.file-card-action,.file-card-sub) { color:var(--ws-muted) }
+
+/* Keep the native web view's host untransformed. The location, size and
+   visibility of that element are read by the WKWebView bridge. */
+.fa-workspace #window #panel :is(.panel-tabs,.panel-bar,.panel-scroll,.panel-web-host) {
+  background:var(--ws-list); border-color:var(--ws-line);
+}
+.fa-workspace #window #panel .panel-tabs { height:48px; padding:0 12px; gap:5px }
+.fa-workspace #window #panel .ptabs:empty { display:none }
+.fa-workspace #window #panel :is(.web-tab,.ptab) {
+  height:29px; font:500 12px/18px var(--sans); border-radius:6px; color:var(--ws-muted);
+  transition:background-color .12s,color .12s;
+}
+.fa-workspace #window #panel .web-tab { max-width:min(172px,100%) }
+.fa-workspace #window #panel :is(.web-tab,.ptab).is-active {
+  color:var(--ws-ink); background:var(--ws-selected); border-color:transparent; box-shadow:none;
+}
+.fa-workspace #window #panel :is(.panel-feed-btn,.web-tab-add,.pb-ico:not(.is-done),.web-tab-x) { color:var(--ws-muted) }
+.fa-workspace #window #panel :is(.web-tab,.ptab,.web-tab-add,.panel-feed-btn,.web-tab-x):not(:disabled):hover {
+  color:var(--ws-ink); background:var(--ws-hover);
+}
+.fa-workspace #window #panel :is(.pb-ico,.doc-actions button,.doc-crumb button):enabled:hover { background:var(--ws-hover) }
+.fa-workspace #window #panel :is(#copy-path,#doc-copy).is-done { color:var(--ok) }
+.fa-workspace #window[data-rail-theme=dark] #panel :is(#copy-path,#doc-copy).is-done { color:#71caa2 }
+.fa-workspace #window #panel .panel-bar { height:44px; padding:0 12px 0 10px; gap:4px }
+.fa-workspace #window #panel .addr-input {
+  color:var(--ws-ink); background:var(--ws-surface); border:1px solid var(--ws-line);
+  font:12px/26px var(--sans); border-radius:7px;
+}
+.fa-workspace #window #panel .addr-input:focus { border-color:var(--ws-accent); box-shadow:0 0 0 2px var(--ws-soft) }
+.fa-workspace #window #panel .web-start { padding:24px 15px }
+.fa-workspace #window #panel .web-start-ico {
+  background:var(--ws-hover); border:0; width:42px; height:42px; color:var(--ws-muted);
+}
+.fa-workspace #window #panel .web-start p { text-wrap:balance; margin:7px auto 22px; line-height:1.7 }
+.fa-workspace #window #panel .web-quick-card {
+  min-width:0; background:var(--ws-surface); border-radius:8px; gap:4px; transition:background-color .12s;
+}
+.fa-workspace #window #panel .web-quick-card:hover {
+  background:var(--ws-hover); box-shadow:none; transform:none; border-color:var(--ws-line);
+}
+.fa-workspace #window #panel :is(.web-quick-url,.doc-crumb,.doc-sub,.doc-foot) { color:var(--ws-muted); font-size:12px }
+.fa-workspace #window #panel .doc-page { padding:22px 20px 36px }
+.fa-workspace #window #panel .doc-title { align-items:flex-start }
+.fa-workspace #window #panel .doc-title h3 { font-size:16px; line-height:25px; overflow-wrap:anywhere }
+.fa-workspace #window #panel .doc-title .f { line-height:25px; color:var(--ws-muted) }
+.fa-workspace #window #panel .doc-actions { flex:none }
+.fa-workspace #window #panel .doc-pre {
+  background:var(--ws-surface); color:var(--text-2); border-radius:8px;
+  font:12.5px/1.8 var(--mono); overflow-wrap:anywhere;
+}
+.fa-workspace #window #panel .data-table { font-size:12px }
+.fa-workspace #window #panel .data-table th { color:var(--ws-muted); white-space:nowrap }
+.fa-workspace #window #panel .data-table :is(th,td):not(:last-child) { padding-right:20px }
+.fa-workspace #window #panel .data-table tr:hover td { background:var(--ws-hover) }
+.fa-workspace #window #panel .fa-ide-head { background:var(--ws-list); gap:8px; padding:9px 14px }
+.fa-workspace #window #panel .fa-ide-crumb { flex-wrap:wrap; gap:4px; white-space:normal; overflow-wrap:anywhere }
+.fa-workspace #window #panel .fa-ide-crumb .fa-ide-name { min-width:0 }
+.fa-workspace #window #panel .fa-ide-code { background:var(--ws-surface); color:var(--ws-ink); line-height:1.72 }
+.fa-workspace #window #panel .fa-ide-row { width:max-content; min-width:100% }
+.fa-workspace #window #panel .fa-ide-row.is-hl { background:var(--ws-soft) }
+.fa-workspace #window #panel .fa-ide-ln { width:56px; color:var(--ws-muted) }
+.fa-workspace #window :is(.thread,#panel) :is(button,a,summary,[role=tab]):focus-visible {
+  outline:2px solid var(--ws-accent); outline-offset:1px; border-radius:5px;
+}
+.fa-workspace #window #panel .web-tab:focus-visible { outline-offset:-2px }

@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Final Agent Router</title>
+<style>
+  :root {
+    --bg: #ffffff; --layer: #f5f5f7; --border: rgba(0,0,0,.10);
+    --text: #1c1c1e; --text3: #8e8e93; --brand: #2f6df6;
+    --brand-soft: rgba(47,109,246,.09); --ok: #12915a; --ok-soft: rgba(18,145,90,.10);
+    --warn: #a5620a; --warn-soft: rgba(181,108,11,.11);
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { font: 14px/1.6 -apple-system, "SF Pro Text", "PingFang SC", sans-serif;
+         background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 10px; padding: 14px 20px;
+           border-bottom: 1px solid var(--border); }
+  .logo { width: 30px; height: 30px; border-radius: 8px; background: #111; color: #fff;
+          display: flex; align-items: center; justify-content: center;
+          font: 700 12px/1 ui-monospace, monospace; letter-spacing: .05em; }
+  header b { font-size: 15px; }
+  header .sub { color: var(--text3); font-size: 12px; }
+  .main { flex: 1; display: flex; min-height: 0; }
+  .stream { flex: 1; overflow-y: auto; padding: 18px 20px 8px; }
+  .msg { max-width: 72%; margin: 6px 0; padding: 9px 13px; border-radius: 14px;
+         width: fit-content; white-space: pre-wrap; word-break: break-word;
+         animation: fadein .18s ease; }
+  .user { margin-left: auto; background: var(--brand); color: #fff; border-bottom-right-radius: 4px; }
+  .router { background: var(--layer); border-bottom-left-radius: 4px; }
+  .typing { display: flex; align-items: center; gap: 8px; color: var(--text3); font-size: 13px; }
+  .typing.ok { background: var(--layer); }
+  .spin { width: 12px; height: 12px; border: 2px solid var(--border); border-top-color: var(--brand);
+          border-radius: 50%; animation: rot .8s linear infinite; flex: none; }
+  @keyframes rot { to { transform: rotate(360deg); } }
+  @keyframes fadein { from { opacity: 0; transform: translateY(4px); } }
+  .event { max-width: 100%; margin: 4px 0; padding: 7px 13px; border-radius: 10px;
+           background: var(--bg); border: 1px solid var(--border); color: var(--text);
+           font-size: 13px; width: fit-content; white-space: pre-wrap; }
+  .event.ok { background: var(--ok-soft); border-color: transparent; color: var(--ok); }
+  .event.fail { background: var(--warn-soft); border-color: transparent; color: var(--warn); }
+  .composer { display: flex; gap: 10px; padding: 12px 20px 16px; border-top: 1px solid var(--border); }
+  .composer textarea { flex: 1; resize: none; border: 1px solid var(--border); border-radius: 12px;
+       padding: 10px 14px; font: inherit; outline: none; max-height: 120px; }
+  .composer textarea:focus { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
+  .composer button { border: none; background: var(--brand); color: #fff; border-radius: 12px;
+       padding: 0 18px; font: 600 13px/1 inherit; cursor: pointer; }
+  .composer button:disabled { opacity: .4; }
+  aside { width: 250px; border-left: 1px solid var(--border); overflow-y: auto; padding: 14px; }
+  aside h3 { font-size: 12px; color: var(--text3); font-weight: 600; margin-bottom: 8px; letter-spacing: .04em; }
+  .task { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+  .task .row { display: flex; align-items: center; gap: 8px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text3); flex: none; }
+  .dot.running { background: var(--brand); animation: pulse 1.2s infinite; }
+  .dot.completed { background: var(--ok); } .dot.failed, .dot.stopped { background: var(--warn); }
+  .dot.queued { background: var(--text3); }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .task .id { font: 600 11px ui-monospace, monospace; }
+  .task .title { font-size: 12px; color: var(--text3); margin-top: 4px; overflow: hidden;
+                 text-overflow: ellipsis; white-space: nowrap; }
+  .task .actions { margin-top: 8px; display: flex; gap: 6px; }
+  .task button { border: 1px solid var(--border); background: var(--bg); border-radius: 8px;
+                 padding: 3px 10px; font-size: 11px; cursor: pointer; }
+  .task button:hover { border-color: var(--brand); color: var(--brand); }
+  .hint { text-align: center; color: var(--text3); font-size: 11px; padding-bottom: 8px; }
+  @media (max-width: 720px) { aside { display: none; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">FA</div>
+  <b>Final Agent</b>
+  <span class="sub">Router · dsh superagent 模式</span>
+</header>
+<div class="main">
+  <div class="stream" id="stream"></div>
+  <aside>
+    <h3>任务</h3>
+    <div id="tasks"></div>
+  </aside>
+</div>
+<div class="composer">
+  <textarea id="input" rows="1" placeholder="说任务、问进展、让它停——都直接说"></textarea>
+  <button id="send">发送</button>
+</div>
+<div class="hint">输入不会被阻塞 · 任务完成会自己推送回来 · 试试：你好 / 派个任务 / 那个任务怎么样了 / 停掉吧</div>
+<script>
+const stream = document.getElementById('stream'), input = document.getElementById('input'),
+      sendBtn = document.getElementById('send'), tasksEl = document.getElementById('tasks');
+let since = 0;
+let typingEl = null;
+
+function showTyping(label) {
+  // 研判/执行真空期的在途指示：出现任何 Router 回执前，让用户知道消息已被接住
+  if (typingEl) { typingEl.querySelector('i').textContent = label || '研判中…'; return; }
+  typingEl = document.createElement('div');
+  typingEl.className = 'msg router typing';
+  const spin = document.createElement('span'); spin.className = 'spin';
+  const t = document.createElement('i'); t.style.cssText = 'font-style:normal'; t.textContent = label || '研判中…';
+  typingEl.append(spin, t);
+  stream.appendChild(typingEl);
+  stream.scrollTop = stream.scrollHeight;
+}
+
+function hideTyping() {
+  if (typingEl) { typingEl.remove(); typingEl = null; }
+}
+
+function addMsg(kind, text) {
+  const el = document.createElement('div');
+  if (kind === 'user') { el.className = 'msg user'; }
+  else if (kind === 'router') { el.className = 'msg router'; }
+  else {
+    el.className = 'event' + (/^✓/.test(text) ? ' ok' : /^[✗■]/.test(text) ? ' fail' : '');
+  }
+  el.textContent = text;
+  stream.appendChild(el);
+  stream.scrollTop = stream.scrollHeight;
+}
+
+async function poll() {
+  try {
+    const r = await fetch('/api/events?since=' + since);
+    const data = await r.json();
+    for (const e of data.events || []) {
+      addMsg(e.kind, e.text);
+      since = e.seq;
+      if (e.kind === 'router') hideTyping();  // Router 开口了，在途指示退场
+    }
+  } catch (_) {}
+  setTimeout(poll, 700);
+}
+
+async function pollTasks() {
+  try {
+    const r = await fetch('/api/tasks');
+    const data = await r.json();
+    tasksEl.replaceChildren();
+    for (const card of data.tasks || []) {
+      const m = card.match(/^(task-\d+)\[(\w+)\] · 「(.*)」(.*)$/);
+      if (!m) continue;
+      const [, id, state, title] = m;
+      const div = document.createElement('div'); div.className = 'task';
+      const row = document.createElement('div'); row.className = 'row';
+      const dot = document.createElement('span'); dot.className = 'dot ' + state;
+      const idEl = document.createElement('span'); idEl.className = 'id'; idEl.textContent = id + ' · ' + state;
+      row.append(dot, idEl); div.appendChild(row);
+      const t = document.createElement('div'); t.className = 'title'; t.textContent = title; div.appendChild(t);
+      const actions = document.createElement('div'); actions.className = 'actions';
+      if (state === 'running' || state === 'queued') {
+        const stop = document.createElement('button'); stop.textContent = '停止';
+        stop.onclick = () => { showTyping('停止 ' + id + '…'); fetch('/api/cmd', {method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({type:'stop', task_id: id})}); };
+        actions.appendChild(stop);
+      }
+      if (state === 'completed' || state === 'failed') {
+        const again = document.createElement('button'); again.textContent = '追加';
+        again.onclick = () => { input.value = '/append ' + id + ' '; input.focus(); };
+        actions.appendChild(again);
+      }
+      div.appendChild(actions);
+      tasksEl.appendChild(div);
+    }
+  } catch (_) {}
+  setTimeout(pollTasks, 1500);
+}
+
+async function submit() {
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = ''; input.style.height = 'auto';
+  sendBtn.disabled = true; sendBtn.textContent = '…';
+  try {
+    const r = await fetch('/api/send', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({text})});
+    if (r.ok) showTyping();
+  } finally {
+    sendBtn.disabled = false; sendBtn.textContent = '发送';
+  }
+  input.focus();
+}
+
+sendBtn.onclick = submit;
+input.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); }
+});
+input.addEventListener('input', () => {
+  input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 120) + 'px';
+});
+poll(); pollTasks(); input.focus();
+</script>
+</body>
+</html>

@@ -1,0 +1,90 @@
+/* One conversation, even with a number of workers. */
+#window .runtime-bar {
+  background:transparent; border:0; box-shadow:none; min-width:0; padding-inline:0;
+  margin:8px 24px 0; color:var(--muted);
+}
+#window.in-settings #runtime-bar, #window .main:has(#chat-view[hidden]) #runtime-bar { display:none }
+#window .runtime-bar .runtime-dot, #window .runtime-bar .runtime-dot::after { animation:none }
+#window .runtime-bar .runtime-dot::after { display:none }
+#window .runtime-bar .runtime-dot { background:var(--line-strong) }
+#window.is-working .runtime-bar .runtime-dot { background:var(--accent) }
+#runtime-bar .runtime-action-btn, #runtime-bar .digest-btn {
+  font:500 12px/1.5 var(--sans); color:var(--muted); border:0; border-radius:7px;
+  background:transparent; padding:4px 8px; box-shadow:none; white-space:nowrap;
+}
+#runtime-bar button:is(:hover,:focus-visible) { color:var(--text);background:var(--hover) }
+#connection-note { margin:6px auto 0; width:fit-content; max-width:100%; color:var(--amber); font-size:12px }
+#window:not(.is-minimal) .chat-scroll { padding-bottom:var(--composer-space,158px) }
+#window .thread .live-empty { padding:clamp(24px,18vh,184px) 0 0; text-align:center }
+#window .live-empty .le-title { font:600 24px/1.5 var(--sans); letter-spacing:-.03em; color:var(--muted) }
+#window .live-empty .le-sub { color:var(--text-2, var(--text)); margin-top:6px }
+#window.is-minimal .live-empty { display:none }
+#window.is-minimal.has-min-msgs .shadow-light-mark { opacity:.025 }
+#window.is-minimal .task-focus-bar:not([hidden]) {
+  display:flex!important; margin:10px auto; width:min(680px,calc(100% - 48px)); padding:6px 0;
+  border:0; background:transparent;
+}
+#window.is-minimal .task-focus-id { display:none }
+#window .task-focus-bar .task-focus-title { color:var(--muted); font-weight:500; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+#window .task-focus-bar button { flex:none }
+#window .thread .router-delivery.is-failed > .bubble-assistant { color:var(--text) }
+#window .thread .router-delivery.is-failed .delivery-task { color:var(--amber) }
+#window .delivery-task, #window .decision-task {
+  overflow:hidden; text-overflow:ellipsis; max-width:min(100%,33ch); white-space:nowrap;
+  text-align:left; color:var(--accent); font:550 12.5px/1.5 var(--sans); background:transparent;
+  padding:0; border:none; cursor:pointer;
+}
+#window .delivery-heading { gap:4px 9px; align-items:baseline }
+#window .delivery-model { min-width:0 }
+#window .delivery-provider { display:none }
+#window .runtime-sep:has(+ #runtime-model:empty) { display:none }
+#window .thread .decision-row.is-outstanding { border-left:2px solid var(--accent); padding-left:17px; margin:22px 0 28px }
+#window .thread .decision-task { margin-bottom:6px }
+#window .router-actions:focus-within, #window .decision-row.is-outstanding .router-actions,
+#window .router-delivery.is-failed .router-actions { opacity:1; padding-left:0 }
+#window .decision-row .router-actions:has(button[hidden]:only-child) { display:none }
+#window .resume-action, #window .decision-reply {
+  font:500 12.5px/1.5 var(--sans); border:0; color:var(--muted); border-radius:8px;
+  background:none; cursor:pointer; padding:4px 8px;
+}
+#window .resume-action:is(:hover,:focus-visible) { background:var(--hover);color:var(--text) }
+#window .decision-reply { background:var(--text); color:var(--canvas); padding:6px 18px; border-radius:99px }
+#window .is-focused .resume-action { display:none }
+#window .task.run .dot { background:var(--accent) }
+#window .task.done .dot, #window .task.fail .dot { background:var(--line-strong) }
+#window .board-cols { grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)) }
+#window .b-question { font-size:13px; line-height:1.6; color:var(--accent); overflow-wrap:anywhere }
+#window .board-col { min-width:0 }
+#window .b-model { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#window .b-card-title { overflow-wrap:anywhere }
+#window .composer-box textarea { max-height:min(210px,26vh); min-height:44px }
+#quick-tasks {
+  margin:clamp(64px,10vh,110px) auto auto; padding:0; width:min(480px,90vw); border-radius:18px;
+  background:var(--card); border:1px solid var(--line); color:var(--text); box-shadow:0 14px 56px #10191824;
+}
+#quick-tasks::backdrop {background:#121d211e}
+#quick-tasks .quick-head { display:flex; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line) }
+#quick-tasks input { flex:1; min-width:0; background:none; border:0; font:14px var(--sans); color:var(--text); padding:7px; outline:none }
+#quick-tasks .quick-head:focus-within { border-color:var(--accent-border) }
+#quick-tasks button { color:inherit; cursor:pointer; font:inherit; border:0; background:transparent; border-radius:10px }
+#quick-tasks button:is(:hover,:focus-visible) { background:var(--hover); outline-offset:-2px }
+#quick-tasks .quick-head button { width:28px;height:28px;font-size:19px;color:var(--muted) }
+#quick-tasks .quick-list { max-height:58vh; padding:0 12px 12px; overflow:auto; overscroll-behavior:contain }
+#quick-tasks h3, #quick-tasks p { color:var(--muted); font:500 12px var(--sans); margin:18px 12px 6px }
+#quick-tasks .quick-task { width:100%; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:5px 14px;
+  text-align:left; align-items:baseline; padding:10px 12px; font:14px/1.4 var(--sans) }
+#quick-tasks .quick-task > span:first-child { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#quick-tasks .quick-question { grid-column:1/-1; color:var(--accent); font-size:13px; overflow-wrap:anywhere }
+#quick-tasks small { color:var(--muted); font-size:12px }
+@container workspace (max-width:610px) {
+  #window .runtime-bar { margin:4px 12px 0; gap:4px }
+  #runtime-bar .runtime-item:not(.is-warn), #runtime-bar .runtime-sep { display:none }
+  #runtime-bar button { padding-inline:6px }
+  #window .delivery-task { max-width:100% }
+}
+@media (max-width:720px) { #shadow-topbar .sh-themes {display:none} }
+@media (prefers-reduced-motion:no-preference) {
+  #window.is-working .runtime-dot { animation:typing-orb-breathe 2.4s ease-in-out infinite }
+  #window.is-minimal.is-working #sh-tasks-btn { color:var(--accent); animation:fa-breathe 3s ease-in-out infinite }
+  @keyframes fa-breathe { 50% { box-shadow:0 0 0 5px color-mix(in srgb,var(--accent) 8%,transparent) } }
+}
