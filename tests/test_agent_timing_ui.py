@@ -87,6 +87,47 @@ class AgentTimingUI(unittest.TestCase):
         expect(strip).to_have_count(2)
         expect(self.page.locator(".agent-timing.is-live")).to_have_count(0)
 
+    def test_waiting_for_exit_keeps_the_answer_duration_fixed(self):
+        self.emit("user", "生成图例")
+        self.emit("ack", "交给 Codex")
+        self.emit("agent_timing", timing=timing("finishing", 12, 1780, elapsed=2150))
+        strip = self.page.locator(".thread .agent-timing")
+        expect(strip.locator(".is-current")).to_contain_text("进程收尾")
+        clock = strip.locator(".is-current b")
+        expect(clock).not_to_have_text(clock.inner_text())
+        expect(strip).to_contain_text("1.78 秒")
+        self.deliver(dict(timing("done", 12, 1780, 3, 4125), finish_ms=2330))
+        expect(strip.locator("b")).to_have_text(["12 ms", "1.78 秒", "2.33 秒", "3 ms", "4.13 秒"])
+        expect(strip.locator(".is-current")).to_have_count(0)
+
+    def test_receipt_uses_only_its_own_round_and_handles_missing_data(self):
+        for n, model in enumerate(["model-a","model-b"]):
+            rid = "receipt-" + str(n)
+            self.emit("user","任务",rid=rid, round_no=n)
+            fields = dict(runtime="codex",model=model,actual_model=model if not n else "",
+                          tier="standard",routing_reason="手动指定" if not n else "保留原模型")
+            if n == 0:
+                fields["timing"] = dict(timing("done", 12, 943, 34, 1000),finish_ms=11,dispatch_ms=260)
+            self.emit("delivery",json.dumps(dict(task_id="task-1",round=n,execution=fields,
+                      request_ids=[rid],text="已完成",ok=True)),rid=rid,round_no=n)
+        trigger = self.page.locator(".delivery-model")
+        expect(trigger).to_have_count(2)
+        trigger.first.click()
+        dialog = self.page.get_by_role("dialog", name="本轮执行详情")
+        expect(dialog).to_contain_text("手动指定")
+        expect(dialog).to_contain_text("model-a")
+        expect(dialog).not_to_contain_text("model-b")
+        expect(dialog.locator(".receipt-total")).to_contain_text("1.26 秒")
+        expect(dialog.locator(".receipt-track")).to_have_count(5)
+        self.page.keyboard.press("Escape")
+        expect(trigger.first).to_be_focused()
+        trigger.last.click()
+        expect(dialog).to_contain_text("执行器未回报")
+        expect(dialog).to_contain_text("model-b")
+        expect(dialog.locator(".receipt-total")).to_have_count(0)
+        dialog.get_by_role("button", name="关闭").click()
+        expect(dialog).to_have_count(0)
+
     def test_task_snapshot_restores_current_round(self):
         task = dict(id="task-1", text="继续项目汇报", state="running", runtime="codex", question="",
                     request_ids=["req-1"], round=0, timing=timing("running", 215, elapsed=1500))

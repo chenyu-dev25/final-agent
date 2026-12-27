@@ -1,14 +1,12 @@
-"""Lightweight local Cron Automation manager for Final Agent.
-
-Stores user-defined scheduled automations in `~/.fa/automations.json`, evaluates
-standard 5-field cron expressions (`min hour dom month dow`) in local time, and
-dispatches due jobs to the selected Agent runtime (`pi` / `claude` / `codex`).
-"""
+"""Local five-field cron schedules and at-most-once dispatch per minute."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import datetime as _dt
 import json
 import os
+import re
+import stat
 import threading
 import time
 import uuid
@@ -17,204 +15,197 @@ from typing import Any, Callable, Optional
 
 from settings_storage import write_settings
 
+try:
+    import fcntl
+except ImportError:  # Serialise threads even on systems without flock.
+    fcntl = None
+
 DEFAULT_AUTOMATIONS_PATH = Path.home() / ".fa" / "automations.json"
+_FIELDS = (("分钟", 0, 59), ("小时", 0, 23), ("日期", 1, 31), ("月份", 1, 12), ("星期", 0, 7))
+_PART = re.compile(r"(\*|[0-9]{1,2})(?:-([0-9]{1,2}))?(?:/([0-9]{1,2}))?")
 
 
-def _match_field(expr: str, val: int, *, min_v: int, max_v: int, is_dow: bool = False) -> bool:
-    expr = (expr or "*").strip()
-    if expr == "*":
-        return True
-    for part in expr.split(","):
-        part = part.strip()
-        if not part:
-            continue
-        step = 1
-        if "/" in part:
-            base, step_s = part.split("/", 1)
-            try:
-                step = max(1, int(step_s))
-            except ValueError:
-                continue
-        else:
-            base = part
-        if base == "*":
-            if (val - min_v) % step == 0:
-                return True
-            continue
-        if "-" in base:
-            lo_s, hi_s = base.split("-", 1)
-            try:
-                lo, hi = int(lo_s), int(hi_s)
-            except ValueError:
-                continue
-            if is_dow:
-                if lo == 7:
-                    lo = 0
-                if hi == 7:
-                    hi = 0
-            if lo <= val <= hi and (val - lo) % step == 0:
-                return True
-        else:
-            try:
-                n = int(base)
-            except ValueError:
-                continue
-            if is_dow and n == 7:
-                n = 0
-            if val == n:
-                return True
-    return False
+def _parse_cron(expr: str) -> list[set[int]]:
+    parts = expr.split()
+    if len(parts) != 5:
+        raise ValueError("Cron 表达式必须为 5 段（分 时 日 月 周）")
+    fields = []
+    for part, (label, minimum, maximum) in zip(parts, _FIELDS):
+        values = set()
+        for token in part.split(","):
+            match = _PART.fullmatch(token)
+            if not match:
+                raise ValueError(f"Cron {label}格式错误")
+            start, end, step = match.groups()
+            if (start == "*" and end) or (start != "*" and step and not end):
+                raise ValueError(f"Cron {label}请对 * 或范围设置步长")
+            lo = minimum if start == "*" else int(start)
+            hi = maximum if start == "*" else int(end or start)
+            stride = int(step or 1)
+            if not minimum <= lo <= hi <= maximum or not stride:
+                raise ValueError(f"Cron {label}取值应在 {minimum} 至 {maximum} 之间，步长应大于 0")
+            values.update(range(lo, hi + 1, stride))
+        fields.append(values)
+    # Expand ranges and steps before treating Sunday 7 as Sunday 0.
+    if 7 in fields[-1]:
+        fields[-1].add(0)
+    return fields
 
 
 def cron_matches(cron_expr: str, dt: Optional[_dt.datetime] = None) -> bool:
-    """Return True if a standard 5-field cron expression matches `dt` (local time)."""
-    parts = (cron_expr or "").strip().split()
-    if len(parts) != 5:
+    """Use local time and keep the existing requirement that all five fields match."""
+    try:
+        fields = _parse_cron(cron_expr or "")
+    except ValueError:
         return False
     now = dt or _dt.datetime.now()
-    # Python weekday(): Mon=0..Sun=6 -> Cron dow: Sun=0, Mon=1..Sat=6
-    cron_dow = (now.weekday() + 1) % 7
-    return (
-        _match_field(parts[0], now.minute, min_v=0, max_v=59)
-        and _match_field(parts[1], now.hour, min_v=0, max_v=23)
-        and _match_field(parts[2], now.day, min_v=1, max_v=31)
-        and _match_field(parts[3], now.month, min_v=1, max_v=12)
-        and _match_field(parts[4], cron_dow, min_v=0, max_v=6, is_dow=True)
-    )
+    values = (now.minute, now.hour, now.day, now.month, now.isoweekday() % 7)
+    return all(value in field for value, field in zip(values, fields))
 
 
 class AutomationManager:
+    _lock = threading.Lock()
+
     def __init__(self, *, path: Optional[Path | str] = None) -> None:
-        self._lock = threading.RLock()
         env_p = os.environ.get("FA_AUTOMATIONS_PATH")
         self._path = Path(path or env_p or DEFAULT_AUTOMATIONS_PATH).expanduser()
-        self._items: list[dict[str, Any]] = []
-        self._load()
 
-    def _load(self) -> None:
+    def _read(self) -> list[dict[str, Any]]:
         try:
-            if self._path.is_file():
-                raw = json.loads(self._path.read_text(encoding="utf-8"))
-                if isinstance(raw, list):
-                    self._items = [dict(x) for x in raw if isinstance(x, dict) and x.get("id")]
-        except Exception:
-            self._items = []
+            items = json.loads(self._path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return []
+        except (ValueError, RecursionError) as exc:
+            raise OSError("无法解析定时任务配置") from exc
+        if not isinstance(items, list) or not all(
+                isinstance(x, dict) and isinstance(x.get("id"), str) and x["id"] for x in items):
+            raise OSError("无效的定时任务配置")
+        if len({x["id"] for x in items}) != len(items):
+            raise OSError("定时任务编号重复")
+        return items
 
-    def _save(self, items: list[dict[str, Any]]) -> None:
-        write_settings(self._path, items)
-        self._items = items
-
-    def _update(self, item, **changes):
-        updated = {**item, **changes}
-        self._save([updated if x is item else x for x in self._items])
-        return dict(updated)
+    @contextmanager
+    def _edit(self):
+        # The settings file is atomically replaced. Lock a stable sibling so
+        # instances sharing this file cannot reserve the same job twice.
+        with self._lock:
+            self._path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            lock = self._path.with_name("." + self._path.name + ".lock")
+            fd = os.open(lock, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            try:
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    raise OSError("定时任务锁无效")
+                if fcntl is not None:
+                    fcntl.flock(fd, fcntl.LOCK_EX)
+                original = self._read()
+                items = [dict(x) for x in original]
+                yield items
+                if items != original:
+                    write_settings(self._path, items)
+            finally:
+                os.close(fd)
 
     def list(self) -> list[dict[str, Any]]:
-        with self._lock:
-            return [dict(x) for x in self._items]
+        try:
+            return self._read()
+        except OSError:
+            # Never dispatch a cached copy or overwrite unreadable schedules.
+            return []
 
     def get(self, auto_id: str) -> Optional[dict[str, Any]]:
-        with self._lock:
-            for x in self._items:
-                if x.get("id") == auto_id:
-                    return dict(x)
-            return None
+        return next((x for x in self.list() if x["id"] == auto_id), None)
 
     def upsert(self, data: dict[str, Any]) -> dict[str, Any]:
         name = str(data.get("name") or "").strip()
-        cron = str(data.get("cron") or "0 9 * * *").strip()
+        cron = str(data.get("cron", "0 9 * * *")).strip()
         prompt = str(data.get("prompt") or "").strip()
         if not name or not prompt:
             raise ValueError("名称和指令不能为空")
-        if len(cron.split()) != 5:
-            raise ValueError("Cron 表达式必须为 5 段（分 时 日 月 周）")
+        _parse_cron(cron)
         rt = str(data.get("runtime") or "default").strip().lower()
         if rt not in ("default", "pi", "claude", "codex"):
             raise ValueError("请选择有效的执行器")
         ws = str(data.get("workspace") or "").strip()
-        enabled = bool(data.get("enabled", True))
+        if "enabled" in data and not isinstance(data["enabled"], bool):
+            raise ValueError("请检查定时任务的启用状态")
         aid = str(data.get("id") or "").strip() or ("auto-" + uuid.uuid4().hex[:8])
-
-        with self._lock:
-            for x in self._items:
-                if x.get("id") == aid:
-                    return self._update(x, name=name, cron=cron, prompt=prompt, runtime=rt,
-                                        workspace=ws, enabled=enabled, updatedAt=time.time())
-            item = {
-                "id": aid,
-                "name": name,
-                "cron": cron,
-                "prompt": prompt,
-                "runtime": rt,
-                "workspace": ws,
-                "enabled": enabled,
-                "lastRunAt": 0.0,
-                "lastTaskId": "",
-                "createdAt": time.time(),
-                "updatedAt": time.time(),
-            }
-            self._save([item, *self._items])
-            return dict(item)
+        with self._edit() as items:
+            item = next((x for x in items if x["id"] == aid), None)
+            if item is None:
+                item = dict(id=aid, createdAt=time.time(), lastRunAt=0.0, lastTaskId="")
+                items.insert(0, item)
+            item.update(name=name, cron=cron, prompt=prompt, runtime=rt, workspace=ws,
+                        enabled=data.get("enabled", item.get("enabled", True)), updatedAt=time.time())
+            return item
 
     def toggle(self, auto_id: str, enabled: Optional[bool] = None) -> Optional[dict[str, Any]]:
-        with self._lock:
-            for x in self._items:
-                if x.get("id") == auto_id:
-                    value = (not x.get("enabled", True)) if enabled is None else bool(enabled)
-                    return self._update(x, enabled=value, updatedAt=time.time())
+        if enabled is not None and not isinstance(enabled, bool):
+            return None
+        with self._edit() as items:
+            for x in items:
+                if x["id"] == auto_id:
+                    value = (not x.get("enabled", True)) if enabled is None else enabled
+                    x.update(enabled=value, updatedAt=time.time())
+                    return x
             return None
 
     def delete(self, auto_id: str) -> bool:
-        with self._lock:
-            before = len(self._items)
-            remaining = [x for x in self._items if x.get("id") != auto_id]
-            if len(remaining) != before:
-                self._save(remaining)
-                return True
-            return False
+        with self._edit() as items:
+            before = len(items)
+            items[:] = [x for x in items if x["id"] != auto_id]
+            return len(items) != before
 
-    def mark_failed(self, auto_id: str, exc: Exception) -> str:
+    def _record(self, auto_id, claim, **changes):
+        with self._edit() as items:
+            for item in items:
+                if item["id"] != auto_id:
+                    continue
+                # A later run, deletion or recreation owns its own receipt.
+                if claim and any(item.get(k) != claim.get(k) for k in ("createdAt", "lastMinute", "lastAttemptAt")):
+                    return None
+                item.update(lastAttemptAt=time.time(), **changes)
+                return item
+
+    def mark_failed(self, auto_id: str, exc: Exception, *, claim=None) -> str:
         message = str(exc) if isinstance(exc, ValueError) else "派发异常，请先检查任务列表"
-        with self._lock:
-            for item in self._items:
-                if item.get("id") == auto_id:
-                    self._update(item, lastAttemptAt=time.time(), lastError=message)
-                    break
+        self._record(auto_id, claim, lastError=message)
         return message
 
-    def mark_ran(self, auto_id: str, task_id: str = "") -> Optional[dict[str, Any]]:
-        with self._lock:
-            for x in self._items:
-                if x.get("id") == auto_id:
-                    return self._update(x, lastRunAt=time.time(), lastAttemptAt=time.time(),
-                                        lastError="", lastTaskId=task_id or x.get("lastTaskId", ""))
-            return None
+    def mark_ran(self, auto_id: str, task_id: str = "", *, claim=None) -> Optional[dict[str, Any]]:
+        changes = {"lastTaskId": task_id} if task_id else {}
+        return self._record(auto_id, claim, lastRunAt=time.time(), lastError="", **changes)
+
+    def _claim(self, planned, minute_key):
+        with self._edit() as items:
+            for item in items:
+                # Another dispatch, edit or pause since the snapshot cancels this attempt.
+                if item == planned:
+                    item.update(lastMinute=minute_key, lastAttemptAt=time.time(),
+                                lastError="尚未确认派发结果，请先检查任务列表")
+                    return item
 
     def tick(self, dispatch_fn: Callable[[dict[str, Any]], str], *, now: Optional[_dt.datetime] = None) -> list[str]:
-        """Check due automations and invoke `dispatch_fn(item) -> task_id` at most once per minute."""
+        """Reserve only the job about to run. A crash must not consume the rest of the batch."""
         dt = now or _dt.datetime.now()
         minute_key = dt.strftime("%Y-%m-%d %H:%M")
-        due: list[dict[str, Any]] = []
-        with self._lock:
-            planned = self.list()
-            for x in planned:
-                if not x.get("enabled"):
-                    continue
-                aid = str(x.get("id") or "")
-                if x.get("lastMinute") == minute_key:
-                    continue
-                if cron_matches(str(x.get("cron") or ""), dt):
-                    x["lastMinute"] = minute_key
-                    due.append(dict(x))
-            if due:
-                self._save(planned)  # reserve this minute atomically before dispatch
         fired_ids: list[str] = []
-        for item in due:
+        for planned in self.list():
+            if planned.get("enabled") is not True or str(planned.get("lastMinute") or "") >= minute_key:
+                continue
+            if not cron_matches(str(planned.get("cron") or ""), dt):
+                continue
+            item = self._claim(planned, minute_key)
+            if not item:
+                continue
+            # Release both locks before calling the worker. No replay after an
+            # uncertain launch, even if the receipt cannot be written to disk.
             try:
-                tid = dispatch_fn(item) or ""
+                tid = dispatch_fn(dict(item))
+                if not isinstance(tid, str) or not tid.strip():
+                    raise ValueError("未收到任务编号，请先检查任务列表")
             except Exception as exc:
-                self.mark_failed(item["id"], exc)
+                self.mark_failed(item["id"], exc, claim=item)
             else:
-                self.mark_ran(item["id"], tid)
+                self.mark_ran(item["id"], tid, claim=item)
                 fired_ids.append(item["id"])
         return fired_ids

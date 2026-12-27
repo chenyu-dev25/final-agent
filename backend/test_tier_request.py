@@ -1,5 +1,7 @@
 """Tier decisions should reflect the request, independent of the delivery channel."""
 import json
+from pathlib import Path
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -10,6 +12,31 @@ import tier_router as tr
 class TierRequestTests(unittest.TestCase):
     models = {"fast": "demo/light", "standard": "demo/normal", "pro": "demo/heavy",
               "flagship": "demo/top"}
+
+    def test_squilla_recovers_after_late_install_and_bounds_broken_loads(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "assets"
+        loader = Mock(side_effect=[ValueError("partial"), "loaded", "second"])
+        self.enterContext(patch.dict("sys.modules", {"squilla_local": SimpleNamespace(LightGBMRouterModel=loader)}))
+        self.enterContext(patch.multiple(tr, _squilla_root=None, _squilla_model=None,
+                                         _squilla_init_error="", _squilla_retry_after=0))
+        self.enterContext(patch.dict(tr.os.environ, FA_SQUILLA_MODEL_ROOT=str(root), FA_DISABLE_SQUILLA="0"))
+        clock = self.enterContext(patch.object(tr.time, "monotonic", return_value=100))
+        self.assertIsNone(tr._get_squilla_model())
+        loader.assert_not_called()
+        root.mkdir()
+        self.assertIsNone(tr._get_squilla_model())
+        self.assertIsNone(tr._get_squilla_model())
+        loader.assert_called_once_with(model_root=root)
+        clock.return_value = 131
+        self.assertEqual(tr._get_squilla_model(), "loaded")
+        self.assertEqual(tr._squilla_init_error, "")
+        self.assertEqual(tr._get_squilla_model(), "loaded")
+        self.assertEqual(loader.call_count, 2)
+        with patch.dict(tr.os.environ, FA_DISABLE_SQUILLA="1"):
+            self.assertIsNone(tr._get_squilla_model())
+        with patch.dict(tr.os.environ, FA_SQUILLA_MODEL_ROOT=str(root.parent)):
+            self.assertEqual(tr._get_squilla_model(), "second")
+            loader.assert_called_with(model_root=root.parent)
 
     def test_open_squilla_tiers_have_distinct_defaults_and_manual_overrides(self):
         rows = [

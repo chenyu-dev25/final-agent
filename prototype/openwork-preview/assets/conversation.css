@@ -59,7 +59,7 @@
 #window .b-card-title { overflow-wrap:anywhere }
 #window .composer-box textarea { max-height:min(210px,26vh); min-height:44px }
 #quick-tasks {
-  margin:clamp(64px,10vh,110px) auto auto; padding:0; width:min(480px,90vw); border-radius:18px;
+  margin:clamp(64px,10vh,110px) auto auto; padding:0; width:min(560px,90vw); border-radius:18px;
   background:var(--card); border:1px solid var(--line); color:var(--text); box-shadow:0 14px 56px #10191824;
 }
 #quick-tasks::backdrop {background:#121d211e}
@@ -68,14 +68,31 @@
 #quick-tasks .quick-head:focus-within { border-color:var(--accent-border) }
 #quick-tasks button { color:inherit; cursor:pointer; font:inherit; border:0; background:transparent; border-radius:10px }
 #quick-tasks button:is(:hover,:focus-visible) { background:var(--hover); outline-offset:-2px }
-#quick-tasks .quick-head button { width:28px;height:28px;font-size:19px;color:var(--muted) }
-#quick-tasks .quick-list { max-height:58vh; padding:0 12px 12px; overflow:auto; overscroll-behavior:contain }
+#quick-tasks .quick-head button { min-width:44px;height:30px;font-size:13px;color:var(--muted) }
+#quick-tasks .quick-list { max-height:min(58vh,calc(100vh - 190px)); padding:0 12px 12px; overflow:auto; overscroll-behavior:contain }
 #quick-tasks h3, #quick-tasks p { color:var(--muted); font:500 12px var(--sans); margin:18px 12px 6px }
 #quick-tasks .quick-task { width:100%; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:5px 14px;
   text-align:left; align-items:baseline; padding:10px 12px; font:14px/1.4 var(--sans) }
 #quick-tasks .quick-task > span:first-child { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 #quick-tasks .quick-question { grid-column:1/-1; color:var(--accent); font-size:13px; overflow-wrap:anywhere }
-#quick-tasks small { color:var(--muted); font-size:12px }
+#quick-tasks small { display:inline-flex; gap:5px; align-items:center; color:var(--muted); font-size:12px }
+#quick-tasks .rt-ico, #quick-tasks .rt-ico > * { width:15px; height:15px }
+#quick-tasks .quick-title { font-weight:500 }
+#quick-tasks .quick-head .ico { color:var(--muted); flex:none; margin-right:4px }
+#quick-tasks .quick-task[aria-selected=true] { background:var(--accent-soft); color:var(--accent) }
+#quick-tasks .quick-snippet {
+  grid-column:1/-1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+  font-size:13px; line-height:1.65; color:var(--text-2)
+}
+#quick-tasks .quick-snippet > span {font-size:12px; color:var(--muted); margin-right:12px}
+#quick-tasks mark {font-weight:600; color:var(--accent); background:none; text-decoration:underline; text-underline-offset:3px}
+#quick-tasks .quick-foot {
+  border-top:1px solid var(--line); display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center;
+  padding:12px 21px; color:var(--muted); font:12px/18px var(--sans)
+}
+#quick-count {margin-right:auto; font-variant-numeric:tabular-nums}
+#quick-tasks kbd {font:inherit; color:var(--text-2); margin-right:4px}
+.thread .msg-user.is-located .bubble-user {outline:2px solid var(--accent-border); outline-offset:2px}
 @container workspace (max-width:610px) {
   #window .runtime-bar { margin:4px 12px 0; gap:4px }
   #runtime-bar .runtime-item:not(.is-warn), #runtime-bar .runtime-sep { display:none }
@@ -88,3 +105,39 @@
   #window.is-minimal.is-working #sh-tasks-btn { color:var(--accent); animation:fa-breathe 3s ease-in-out infinite }
   @keyframes fa-breathe { 50% { box-shadow:0 0 0 5px color-mix(in srgb,var(--accent) 8%,transparent) } }
 }
+
+#window .delivery-model {
+  display:inline-flex; align-items:center; flex-wrap:wrap; max-width:100%;
+  background:none; border:none; padding:0; color:inherit; cursor:pointer; font:inherit
+}
+#window .delivery-model::after {
+  content:''; width:5px; height:5px; border:solid currentColor; border-width:0 1px 1px 0;
+  transform:translateY(-1px) rotate(45deg); margin:0 3px 0 7px;
+}
+#window .delivery-model:hover { color:var(--accent); text-decoration:underline; text-underline-offset:3px }
+#window .delivery-model.is-mismatch, .round-receipt dd.is-mismatch { color:var(--amber) }
+#window .round-receipt { width:min(408px,92vw); padding:22px 24px 20px; font-variant-numeric:tabular-nums }
+.round-receipt .rp-title { justify-content:flex-start; gap:8px }
+.round-receipt .rt-ico, .round-receipt .rt-ico > * { width:20px; height:20px }
+.round-receipt .rp-title button {
+  display:grid; place-items:center; margin-left:auto; width:28px; height:28px;
+  border:none; border-radius:6px; color:var(--muted); background:transparent; cursor:pointer
+}
+.round-receipt .rp-title button:hover { background:var(--hover) }
+.round-receipt .rp-title button svg { width:16px; height:16px }
+.round-receipt dl, .receipt-stages {
+  display:grid; grid-template-columns:auto minmax(0,1fr); align-items:baseline; gap:10px 18px;
+  font:13px/1.5 var(--sans); margin:18px 0 0; font-variant-numeric:tabular-nums
+}
+.round-receipt dt, .receipt-stages > span:nth-child(3n+1) { color:var(--muted) }
+.round-receipt dd { margin:0; text-align:right; overflow-wrap:anywhere }
+.receipt-total {
+  display:flex; align-items:baseline; justify-content:space-between; font-weight:550;
+  border-top:1px solid var(--line); margin-top:18px; padding-top:16px
+}
+.receipt-total strong { font:600 20px/1.2 var(--sans); color:var(--accent) }
+.receipt-stages { grid-template-columns:auto minmax(0,1fr) auto; align-items:center; column-gap:14px; margin-top:14px }
+.receipt-stages > span:nth-child(3n) { text-align:right }
+.receipt-track { height:6px; background:var(--hover); border-radius:4px; overflow:hidden }
+.receipt-track i { display:block; height:100%; background:var(--accent); border-radius:inherit }
+#window .round-receipt p { margin:18px 0 0; color:var(--muted) }

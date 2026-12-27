@@ -5733,10 +5733,16 @@ button:disabled { cursor: default; }
   </header>
   <dialog id="quick-tasks" aria-label="查看任务">
     <div class="quick-head">
-      <input type="search" id="quick-search" placeholder="搜索任务和已归档记录" aria-label="搜索全部任务" autofocus>
-      <button type="button" aria-label="关闭任务列表">×</button>
+      <svg class="ico" width="18" height="18" aria-hidden="true"><use href="#i-search"/></svg>
+      <input type="search" id="quick-search" placeholder="搜索任务、提问、回答或文件名" aria-label="搜索全部任务" autocomplete="off"
+        role="combobox" aria-expanded="false" aria-controls="quick-list" aria-autocomplete="list" autofocus>
+      <button type="button" aria-label="关闭任务列表">取消</button>
     </div>
-    <div class="quick-list"></div>
+    <div class="quick-list" id="quick-list" role="listbox" aria-label="搜索结果"></div>
+    <div class="quick-foot">
+      <span id="quick-count" role="status"></span>
+      <span><kbd>↑ ↓</kbd>选择</span><span><kbd>↵</kbd>打开</span><span><kbd>Esc</kbd>关闭</span>
+    </div>
   </dialog>
   <div class="chrome">
     <div class="lights"><i></i><i></i><i></i></div>
@@ -8054,12 +8060,18 @@ button:disabled { cursor: default; }
     const blocked = usesNativeModel(p.defaultRuntime) ? [] : active.filter(k => {
       const id = tierModelId(TIER_META[k].model);
       const managed = sources.filter(v => v.models.includes(id));
-      return managed.length && !managed.some(v => v.agents.includes(p.defaultRuntime) &&
+      // Only runtimes whose native catalog is enumerated can prove a missing binding.
+      // A managed model always requires its own check, even if a native alias exists.
+      if (!managed.length) {
+        const native = p.native?.[p.defaultRuntime];
+        return Array.isArray(native) && !native.some(v => v.model === id);
+      }
+      return !managed.some(v => v.agents.includes(p.defaultRuntime) &&
         v.checks.some(c => c.model === id && c.agent === p.defaultRuntime && c.status === 'ok'));
     });
     const message = !p.defaultRuntime ? '还没有默认执行者。请启用并选择一个 Agent。'
-      : blocked.length ? blocked.map(k => TIER_META[k].label).join('、') + '档的模型尚未在 ' +
-        rpName(p.defaultRuntime) + ' 上验证通过。请检查兼容性，或在下方换用已通过的模型。' : '';
+      : blocked.length ? rpName(p.defaultRuntime) + ' 尚未配置可用的 ' +
+        blocked.map(k => TIER_META[k].code).join('、') + ' 模型。请到「运行时」验证接口，或在下方换用已配置的模型。' : '';
     tierBindingWarning.hidden = !message;
     tierBindingWarning.querySelector('span').textContent = message;
   }
@@ -9052,12 +9064,20 @@ button:disabled { cursor: default; }
       if (await copyText(text)) flashCopied(copy);
       else showToast('复制失败，请手动选择文字');
     });
-    edit.addEventListener('click', () => editUserMessage(row, text, edit, files));
+    edit.addEventListener('click', () => {
+      if (row.hasUploads && !files.length) return showToast('无法确认附件，请在 FA 桌面端重新添加。');
+      editUserMessage(row, text, edit, files);
+    });
     actions.append(copy, edit);
     return actions;
   }
 
   function editUserMessage(row, text, trigger, files) {
+    // A resend is a new message in the destination chosen when editing began.
+    // Navigation or a new decision must not silently redirect an open editor.
+    const editTaskId = selectedTask?.id;
+    const editRound = selectedTask?.round;
+    const answering = selectedTask && needsAnswer(selectedTask);
     const form = taskNode('form', 'user-editor');
     form.style.setProperty('--bubble-width', row.querySelector('.bubble-user').offsetWidth + 'px');
     const input = taskNode('textarea');
@@ -9097,6 +9117,14 @@ button:disabled { cursor: default; }
       e.preventDefault();
       if (submit.disabled) return;
       if (submitting) return showToast('上一条消息正在发送，请稍后再试');
+      const target = followUpTarget();
+      if (selectedTask?.id !== editTaskId || target?.id !== editTaskId)
+        return showToast('发送目标已变化，请回到编辑时的对话，或取消后重新编辑。');
+      if (target && (target.archived || !liveTasks.some(t => t.id === editTaskId) ||
+          target.round !== editRound || needsAnswer(target) !== answering))
+        return showToast('任务状态已变化，请核对最新进展后重新编辑。');
+      if (row.hasUploads && (!files.length || files.some(file => !file.path) || !window.__FA_PROMPT_TOKEN__))
+        return showToast('无法确认附件，请在 FA 桌面端重新添加。');
       input.readOnly = cancel.disabled = submit.disabled = true;
       if (await submitLive(input, files)) {
         close();
@@ -9123,6 +9151,7 @@ button:disabled { cursor: default; }
     if (!row && requestId) row = thread.querySelector('.msg-user[data-request-id="' + cssEscape(requestId) + '"]');
     if (row) {
       if (meta.authoritative) { row.dataset.authoritative = '1'; row.classList.remove('msg-pending'); }
+      if (meta.hasUploads) row.hasUploads = true;
       if (requestId) row.dataset.requestId = requestId;
       if (id) { seenMessageIds.add(id); row.dataset.msgId = id; }
       return row;
@@ -9132,6 +9161,10 @@ button:disabled { cursor: default; }
     row = document.createElement('div'); row.className = 'msg-row msg-user';
     const b = document.createElement('div'); b.className = 'bubble-user'; b.textContent = text;
     const files = meta.attachments || [];
+    // Keep only upload references from FA. Rendered text and filenames are never file paths.
+    row.originalPrompt = text;
+    row.hasUploads = !!meta.hasUploads || files.length > 0;
+    row.uploadRefs = files.map(({path, isImage}) => ({path, isImage}));
     showUserAttachments(b, files);
     row.dataset.msgId = id;
     if (requestId) row.dataset.requestId = requestId;
@@ -9585,6 +9618,7 @@ button:disabled { cursor: default; }
     thread.appendChild(row);
     if (taskId) applyTaskFocusFilter();
     scrollChat();
+    return row;
   }
   function addDigestCard(rawText) {
     let data = null;
@@ -9832,10 +9866,11 @@ button:disabled { cursor: default; }
     renderStreamingRich(nextRaw, liveAnswer);
     scrollChat();
   }
+  function userRowForReply(requestId) {
+    return requestId && thread.querySelector('.msg-user[data-request-id="'+cssEscape(requestId)+'"]');
+  }
   function promptTextForReply(requestId) {
-    if (!requestId) return '';
-    const u = thread.querySelector('.msg-user[data-request-id="'+cssEscape(requestId)+'"] .bubble-user');
-    return u?.textContent.trim() || '';
+    return userRowForReply(requestId)?.originalPrompt?.trim() || '';
   }
   function syncDecisions() {
     for (const row of thread.querySelectorAll('.decision-row')) {
@@ -9904,8 +9939,8 @@ button:disabled { cursor: default; }
         applyTaskFocusFilter();
         refreshTasks();
       } else {
-        const prompt = promptTextForReply(requestId);
-        renderReplyActions(actions, bubble, prompt ? () => prompt : null);
+        const source = userRowForReply(requestId);
+        renderReplyActions(actions, bubble, source ? () => promptTextForReply(requestId) : null, {source});
       }
     }
     if (requestId) hideTyping(requestId);
@@ -9913,7 +9948,8 @@ button:disabled { cursor: default; }
   }
   const timingStages = [
     ['starting', 'launch_ms', '进程启动', '从本轮开始准备到执行器进程创建，不含模型响应时间'],
-    ['running', 'run_ms', 'Agent 处理', '执行器进程创建到执行器返回'],
+    ['running', 'run_ms', 'Agent 处理', '进程启动后到本轮回答完成，未报告完成时间时包含进程收尾'],
+    ['finishing', 'finish_ms', '进程收尾', '回答完成到执行器返回，包含等待进程退出的时间'],
     ['returning', 'return_ms', '结果回传', '执行器返回到 FA 发出交付'],
     ['', 'elapsed_ms', '执行合计', '从执行器准备到本轮结束，不含 FA 调度']
   ];
@@ -9957,6 +9993,11 @@ button:disabled { cursor: default; }
     timingStages.forEach(([phase, field], i) => {
       const cell = line.stages[i];
       const current = phase && phase === data.phase;
+      if (phase === 'finishing' && !current && !Number.isFinite(data[field])) {
+        cell.remove();
+        return;
+      }
+      if (!cell.parentNode) line.stages[i + 1].before(cell);
       const from = current ? data.phase_at : !phase ? data.started_at : null;
       let ms = data[field];
       if (line.classList.contains('is-live') && Number.isFinite(from) && from > 0 && from * 1000 <= now) {
@@ -10017,12 +10058,12 @@ button:disabled { cursor: default; }
       host.querySelector('.dispatch-clock')?.remove();
       host.querySelector('.dispatch-note')?.remove();
       const label = host.querySelector('.typing-label');
-      const status = {starting: '正在启动 Agent', running: 'Agent 正在执行', finishing: '正在收尾',
+      const status = {starting: '正在启动 Agent', running: 'Agent 正在执行', finishing: '已收到回答，正在等待进程退出',
                       returning: '正在回传结果', done: '已完成', stopped: '已停止'};
       if (label && status[timing.phase]) label.textContent = status[timing.phase];
     }
     line.timing = timing;
-    line.classList.toggle('is-live', ['starting', 'running', 'returning'].includes(timing.phase));
+    line.classList.toggle('is-live', ['starting', 'running', 'finishing', 'returning'].includes(timing.phase));
     paintTiming(line);
     if (line.classList.contains('is-live')) startTimingTicker();
   }
@@ -10042,7 +10083,7 @@ button:disabled { cursor: default; }
       return;
     }
     let host = delivery?.row || pendingTimingHost(requestId);
-    if (!host && requestId && ['starting', 'running', 'returning'].includes(timing.phase)) {
+    if (!host && requestId && ['starting', 'running', 'finishing', 'returning'].includes(timing.phase)) {
       showTyping(requestId, 'Agent 正在执行…', taskId, round);
       host = pendingTimingHost(requestId);
     }
@@ -10134,6 +10175,73 @@ button:disabled { cursor: default; }
     for (const r of review.reasons || []) block.append(taskNode('div', '', r));
     return block;
   }
+  // Read the immutable delivery, never the task's latest model or settings.
+  function showRoundReceipt(execution, round, row) {
+    const dlg = taskNode('dialog', 'rp-dialog round-receipt');
+    dlg.setAttribute('aria-label','本轮执行详情');
+    const agent = agentMetaOf(execution.runtime);
+    const head = taskNode('div', 'rp-title');
+    const close = taskNode('button','');
+    close.type = 'button';
+    close.setAttribute('aria-label','关闭');
+    close.append(makeIcon('i-x'));
+    close.onclick = () => dlg.close();
+    if (execution.runtime) head.append(runtimeIcon(agent.id), agent.name + ' · ');
+    head.append('第 ' + (round + 1) + ' 轮',close);
+    const fields = taskNode('dl');
+    const field = (label,value) => {
+      if (value) fields.append(taskNode('dt','',label),taskNode('dd','',value));
+    };
+    const planned = execution.model;
+    const actual = execution.actual_model;
+    const mismatch = modelReceipt(execution).mismatch;
+    const tier = tierCodeOf(execution);
+    if (tier) field('执行档位', tier + ' ' + TIER_META[execution.tier].label);
+    field('选档依据',execution.routing_reason);
+    if (!actual || planned !== actual) field('路由模型',planned);
+    field('实际模型',actual || '执行器未回报');
+    if (mismatch) fields.lastChild.classList.add('is-mismatch');
+    field('模型接口', execution.provider_host);
+    dlg.append(head,fields);
+    const t = execution.timing;
+    if (t && Number.isFinite(t.elapsed_ms)) {
+      const dispatch = dispatchDuration(row,t);
+      const known = Number.isFinite(dispatch) && dispatch >= 0;
+      const total = t.elapsed_ms + (known ? dispatch : 0);
+      const stages = [];
+      if (known) stages.push(['FA 调度',dispatch,'从接收请求到准备执行']);
+      for (const [phase,key,name,tip] of timingStages) {
+        if (phase && Number.isFinite(t[key]) && t[key] >= 0) stages.push([name,t[key],tip]);
+      }
+      const caption = taskNode('div','receipt-total',known ? '本轮合计' : '执行合计');
+      caption.append(taskNode('strong','',timingValue(total)));
+      dlg.append(caption);
+      const times = taskNode('div','receipt-stages');
+      for (const [name,ms,tip] of stages) {
+        const track = taskNode('span','receipt-track');
+        const fill = taskNode('i');
+        fill.style.width = (total ? Math.min(100,100 * ms / total) : 0) + '%';
+        track.append(fill);
+        track.setAttribute('aria-hidden','true');
+        const label = taskNode('span','',name);
+        label.title = tip;
+        times.append(label,track,taskNode('span','',timingValue(ms)));
+      }
+      dlg.append(times);
+      const note = t.phase === 'stopped' ? '本轮已停止，仅展示已记录的耗时。'
+        : !known ? '未记录调度耗时，合计只包含执行阶段。'
+        : '从 FA 收到请求到发出结果，不含界面刷新时间。';
+      dlg.append(taskNode('p','',note));
+    }
+    dlg.onclose = () => dlg.remove();
+    dlg.onclick = e => {
+      if (e.target !== dlg) return;
+      const r = dlg.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dlg.close();
+    };
+    $('#window').append(dlg);
+    dlg.showModal();
+  }
   function showExecution(heading, execution, taskId, round) {
     if (!execution?.runtime && !execution?.model && !execution?.actual_model) return;
     heading.hidden = false;
@@ -10172,9 +10280,13 @@ button:disabled { cursor: default; }
     const name = actual ? actual.split('/').pop() : receipt.label || '模型未回报';
     const label = receipt.mismatch ? '实际 ' + name + '（与路由不一致）' : name;
     // Only the delivery knows this round's model. The live task may already be on another tier.
-    const detail = taskNode('span', 'delivery-model', [tierCodeOf(execution), label].filter(Boolean).join(' '));
+    const detail = taskNode('button', 'delivery-model', [tierCodeOf(execution), label].filter(Boolean).join(' '));
     detail.classList.toggle('is-mismatch', receipt.mismatch);
-    detail.title = receipt.detail;
+    detail.type = 'button';
+    detail.setAttribute('aria-haspopup','dialog');
+    detail.setAttribute('aria-label',detail.textContent + '，查看本轮执行详情');
+    detail.title = '查看本轮执行详情' + (receipt.detail ? '\n' + receipt.detail : '');
+    detail.onclick = () => showRoundReceipt(execution,round,heading.parentNode);
     heading.append(detail);
     if (execution.provider_host) {
       const host = taskNode('span', 'delivery-provider', execution.provider_host);
@@ -10193,6 +10305,7 @@ button:disabled { cursor: default; }
     if (seenDeliveryKeys.has(key)) return;
     seenDeliveryKeys.add(key);
     const node = deliveryNode(d.task_id, round, reqIds.at(-1) || d.request_id || d.parent_id);
+    node.row.requestIds = reqIds.length ? reqIds : [node.row.dataset.requestId].filter(Boolean);
     finishInTimeline(node.row);
     showExecution(node.heading, d.execution, d.task_id, round);
     if (d.execution?.timing) showTiming(node.row, d.execution.timing, key, true);
@@ -10301,7 +10414,7 @@ button:disabled { cursor: default; }
       && !task.parent_id && (!task.source_type || task.source_type === 'manual') && task.runtime !== 'fa';
   }
 
-  function renderReplyActions(box, textEl, getPromptFn, {ok = true, taskId, round} = {}) {
+  function renderReplyActions(box, textEl, getPromptFn, {ok = true, taskId, round, source} = {}) {
     if (!box) return;
     box.replaceChildren();
     box.hidden = false;
@@ -10351,6 +10464,18 @@ button:disabled { cursor: default; }
             return showToast('任务状态已变化，请查看最新进展');
           runtime = task.runtime;
           Object.assign(body, {task_id: taskId, expected_round: round, explicit_control: 'redo'});
+        } else if (source?.hasUploads) {
+          // A Router rejection has no worker round. Never attach these files to
+          // whichever task is selected now, or guess a target after a restart.
+          if (!window.__FA_PROMPT_TOKEN__ || !source.uploadRefs.length || source.uploadRefs.some(file => !file.path))
+            return showToast('无法确认附件，请在 FA 桌面端重新添加。');
+          if (!source.uploadTarget || source.dataset.taskId || followUpTarget())
+            return showToast('请确认原任务和工作区后，重新添加附件。');
+          const images = source.uploadRefs.filter(file => file.isImage).map(file => file.path);
+          const files = source.uploadRefs.filter(file => !file.isImage).map(file => file.path);
+          if (images.length) body.images = images;
+          if (files.length) body.files = files;
+          if (source.uploadTarget.workspace) body.workspace = source.uploadTarget.workspace;
         }
         Object.assign(body, window.__faTierState(runtime));
         const res = await fetch(API + '/api/send', {
@@ -10360,6 +10485,10 @@ button:disabled { cursor: default; }
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || data.ok === false) showToast(data.error || '重新生成失败，请重试');
+        else if (source?.hasUploads && source.isConnected && data.ok && data.request_id === body.request_id) {
+          const row = addUser(text, {requestId:body.request_id, attachments:source.uploadRefs, optimistic:true});
+          if (row) row.uploadTarget = source.uploadTarget;
+        }
       } catch (_) {
         showToast('重新生成失败，请重试');
       } finally {
@@ -10536,47 +10665,142 @@ button:disabled { cursor: default; }
     return subject || title || line || '未命名任务';
   }
   const quick = $('#quick-tasks'), quickSearch = $('#quick-search');
-  let lastQuick = '';
+  let lastQuick = '', quickId = '';
+  // Only index visible conversation content already loaded by FA. Never search
+  // permission dialogs, hidden tool arguments or the contents of local files.
+  function userRowsByRequest() {
+    const users = new Map();
+    for (const row of thread.querySelectorAll('.msg-user[data-request-id]')) {
+      users.set(row.dataset.requestId, row);
+    }
+    return users;
+  }
+  function quickHits(q) {
+    const hits = new Map();
+    if (!q) return hits;
+    const matches = value => typeof value === 'string' && value.toLowerCase().includes(q);
+    const users = userRowsByRequest();
+    function visit(node, savedUsers) {
+      const {taskId} = node.row.dataset;
+      if (hits.has(taskId) && hits.get(taskId).round > node.round) return;
+      const prompts = savedUsers || node.row.requestIds.map(id => users.get(id));
+      const user = prompts.find(row => matches(row?.querySelector('.bubble-user')?.textContent));
+      const file = node.roundArtifacts?.find(a => matches(a.name));
+      const question = user?.querySelector('.bubble-user')?.textContent;
+      const reply = node.text.textContent;
+      const found = file ? ['文件', file.name] : matches(question) ? ['提问', question]
+        : matches(reply) ? ['回答', reply] : null;
+      if (found) hits.set(taskId, {round:node.round, label:found[0], text:found[1], row:found[0] === '提问' ? user : node.row});
+    }
+    for (const {node,prompts} of clearedResults.values()) visit(node, prompts);
+    for (const [key,node] of deliveryNodes) if (seenDeliveryKeys.has(key)) visit(node);
+    for (const t of liveTasks) {
+      if (hits.has(t.id)) continue;
+      const fields = [['任务',t.text],['文件',t.artifacts?.find(a => matches(a.name))?.name],
+        ['回答',t.result],['待确认',t.question],['编号',t.id],['模型',t.model],['Agent',t.runtime],['状态',statusOf(t)]];
+      const match = fields.find(([,value]) => matches(value));
+      if (match) hits.set(t.id,{label:match[0],text:match[1]});
+    }
+    return hits;
+  }
+  function quickSnippet(hit, q) {
+    const text = hit.text;
+    const i = text.toLowerCase().indexOf(q);
+    const label = (hit.round == null ? '' : '第 ' + (hit.round+1) + ' 轮 · ') + hit.label;
+    const detail = taskNode('span','quick-snippet');
+    detail.append(taskNode('span','',label), i > 16 ? '…' : '', text.slice(Math.max(0,i-16),i),
+      taskNode('mark','',text.slice(i,i+q.length)), text.slice(i+q.length,i+q.length+52));
+    return detail;
+  }
+  function selectQuick(btn, scroll = false) {
+    quick.querySelector('[aria-selected="true"]')?.setAttribute('aria-selected','false');
+    quickId = btn?.dataset.id || '';
+    if (!btn) return quickSearch.removeAttribute('aria-activedescendant');
+    btn.setAttribute('aria-selected','true');
+    quickSearch.setAttribute('aria-activedescendant',btn.id);
+    if (scroll) btn.scrollIntoView({block:'nearest'});
+  }
   function renderQuick() {
     if (!quick.open) return;
     const query = quickSearch.value.trim().toLowerCase();
+    const hits = quickHits(query);
     const groups = taskGroups(liveTasks);
     const list = $('.quick-list', quick);
     const filtered = Object.entries({...groups, archived:liveTasks.filter(t=>t.archived)})
-      .map(([key,rows]) => [key,rows.filter(t => !query || taskMatches(t, query))]);
-    const sig = JSON.stringify(filtered.map(([key,rows])=>[key,rows.map(t=>[t.id,t.text,t.question,statusOf(t)])]));
+      .map(([key,rows]) => [key,rows.filter(t => !query || hits.has(t.id))]);
+    const sig = JSON.stringify([query,filtered.map(([key,rows])=>[key,rows.map(t=>{
+      const hit = hits.get(t.id);
+      return [t.id,t.text,t.question,t.runtime,statusOf(t),hit?.label,hit?.round,hit?.text];
+    })])]);
     if (sig === lastQuick) return;
     lastQuick = sig;
-    const focused = document.activeElement?.dataset.id;
     const scroll = list.scrollTop;
     list.replaceChildren();
+    let count = 0;
     for (const [key,rows] of filtered) {
       if (!rows.length) continue;
       list.append(taskNode('h3','',groupNames[key] || '已归档'));
       for (const t of rows) {
         const b = taskNode('button', 'quick-task');
         b.type = 'button';
+        b.id = 'quick-option-' + (++count);
+        b.setAttribute('role','option');
+        b.tabIndex = -1;
         b.dataset.id = t.id;
-        b.append(taskNode('span','',taskName(t.text)),taskNode('small','',statusOf(t)));
-        if (key === 'decision') b.append(taskNode('span','quick-question',t.question));
-        b.onclick = () => { quick.close(); locateTask(liveTasks.find(row=>row.id === t.id)); };
+        const title = taskNode('span','quick-title',taskName(t.text));
+        const meta = taskNode('small');
+        if (t.runtime) {
+          const agent = agentMetaOf(t.runtime);
+          meta.append(runtimeIcon(agent.id),agent.name);
+        }
+        if (!t.runtime || statusOf(t) !== groupNames[key]) meta.append((t.runtime ? ' · ' : '') + statusOf(t));
+        b.append(title,meta);
+        const hit = hits.get(t.id);
+        if (hit) b.append(quickSnippet(hit, query));
+        else if (key === 'decision') b.append(taskNode('span','quick-question',t.question));
+        b.onclick = () => {
+          quick.close();
+          const target = liveTasks.find(row=>row.id === t.id);
+          if (target) locateTask(target, hit?.row);
+        };
         list.append(b);
       }
     }
-    if (!list.childElementCount) list.append(taskNode('p','','没有找到相关任务'));
+    if (!count) list.append(taskNode('p','',query ? '没找到匹配的任务，试试回答中的词或文件名。' : '还没有任务，发送第一条消息后就能在这里找到它。'));
+    $('#quick-count').textContent = count + ' 项任务';
     list.scrollTop = scroll;
-    if (focused) list.querySelector('[data-id="'+cssEscape(focused)+'"]')?.focus({preventScroll:true});
+    selectQuick(Array.from(list.querySelectorAll('.quick-task')).find(b => b.dataset.id === quickId) || list.querySelector('.quick-task'));
   }
   function openQuick() {
-    quickSearch.value = '';
+    quickSearch.value = lastQuick = quickId = '';
     quick.showModal();
+    quickSearch.setAttribute('aria-expanded','true');
     renderQuick();
     $('.quick-list',quick).scrollTop = 0;
     quickSearch.focus();
   }
-  quickSearch.oninput = renderQuick;
+  quick.onclose = () => {
+    if (quick.open) return;
+    quickSearch.setAttribute('aria-expanded','false');
+    quickSearch.removeAttribute('aria-activedescendant');
+    quickSearch.value = lastQuick = quickId = '';
+    $('.quick-list',quick).replaceChildren();
+  };
+  quickSearch.oninput = () => {
+    quickId = '';
+    $('.quick-list',quick).scrollTop = 0;
+    renderQuick();
+  };
   quickSearch.onkeydown = e => {
-    if (e.key === 'Enter' && !e.isComposing) {e.preventDefault();quick.querySelector('.quick-task')?.click();}
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Escape') { e.preventDefault(); quick.close(); return; }
+    if (!['Enter','ArrowDown','ArrowUp'].includes(e.key)) return;
+    e.preventDefault();
+    const rows = Array.from(quick.querySelectorAll('.quick-task'));
+    if (!rows.length) return;
+    const i = rows.findIndex(b => b.dataset.id === quickId);
+    if (e.key === 'Enter') return rows[i]?.click();
+    selectQuick(rows[(i + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length], true);
   };
   quick.querySelector('button').onclick = () => quick.close();
   quick.onclick = e => {
@@ -11459,6 +11683,7 @@ button:disabled { cursor: default; }
       const tid = el.dataset.taskId || '';
       if (tid === fid) {
         el.classList.add('is-focus-match');
+        for (const id of el.requestIds || []) reqIdsForTask.add(id);
         if (el.dataset.requestId) reqIdsForTask.add(el.dataset.requestId);
         if (el.dataset.parentId) reqIdsForTask.add(el.dataset.parentId);
       } else {
@@ -11486,14 +11711,14 @@ button:disabled { cursor: default; }
   }
   if ($('#task-focus-exit')) $('#task-focus-exit').addEventListener('click', exitTaskFocus);
 
-  function locateTask(t) {
+  function locateTask(t, matchRow) {
     if (!t || !t.id) return;
     setMainView('stream');
     thread.querySelectorAll('[data-recalled]').forEach(row=>row.remove());
     const history = document.createDocumentFragment();
-    for (const {user,node} of clearedResults.values()) {
+    for (const {prompts,node} of clearedResults.values()) {
       if (node.row.dataset.taskId !== t.id) continue;
-      for (const row of [user,node.row]) if (row) {
+      for (const row of [...prompts,node.row]) if (row) {
         row.dataset.recalled = 'true';
         history.append(row);
       }
@@ -11515,7 +11740,11 @@ button:disabled { cursor: default; }
     } else if (!needsAnswer(t)) taskDetail.querySelector('h2').focus({ preventScroll: true });
     if (!permission && chatScroll) {
       const last = latestDelivery.get(t.id)?.row || clearedResults.get(t.id+':'+t.round)?.node.row;
-      if (last && t.round && !needsAnswer(t)) last.scrollIntoView({block:'start'});
+      if (!needsAnswer(t) && matchRow?.isConnected && thread.contains(matchRow)) {
+        $$('.thread .is-located').forEach(x => x.classList.remove('is-located'));
+        matchRow.classList.add('is-located');
+        matchRow.scrollIntoView({block:'center'});
+      } else if (last && t.round && !needsAnswer(t)) last.scrollIntoView({block:'start'});
       else chatScroll.scrollTop = needsAnswer(t) ? chatScroll.scrollHeight : 0;
     }
     syncDecisions();
@@ -12309,6 +12538,7 @@ button:disabled { cursor: default; }
           const row = addUser(e.text, {
             id: e.id || e.message_id || ('user-evt-' + e.seq),
             requestId: e.request_id || e.message_id || e.id, time: e.time, authoritative: true,
+            hasUploads: e.has_uploads,
             attachments: [...(e.images || []).map(path => ({isImage:true, path})),
                           ...(e.files || []).map(path => ({isImage:false, path}))]
           });
@@ -12334,10 +12564,11 @@ button:disabled { cursor: default; }
           portraitPage.dismiss();
           requestProgress.clear();
           exitTaskFocus();
+          const users = userRowsByRequest();
           for (const [key,node] of deliveryNodes) {
             if (!seenDeliveryKeys.has(key)) continue;
-            const user = node.row.dataset.requestId && thread.querySelector('.msg-user[data-request-id="'+cssEscape(node.row.dataset.requestId)+'"]');
-            clearedResults.set(key,{user,node});
+            const prompts = node.row.requestIds.map(id => users.get(id)).filter(Boolean);
+            clearedResults.set(key,{prompts,node});
           }
           thread.replaceChildren();
           latestDelivery.clear();
@@ -12365,12 +12596,41 @@ button:disabled { cursor: default; }
         }
         else { addEvent(e.text); }
       }
+      if (quick.open && quickSearch.value && d.events?.some(e => ['user','delivery','stream_clear'].includes(e.kind))) {
+        renderQuick();
+      }
     } catch (e) {
       connectionState('events', false);
     }
     const fast = submitting || requestProgress.size > 0 || liveAnswers.size > 0;
     const live = fast || (liveTasks || []).some(t => t && (t.state === 'running' || t.state === 'queued'));
     setTimeout(pollEvents, fast ? 60 : (live ? 160 : 700));
+  }
+  function restoreFailedDraft(owner, target, draft, files, notice) {
+    const occupied = d => (d === activeDraft ? ta.value : d.text) || d.files.length || d.uploads;
+    const restore = d => {
+      d.text = draft;
+      d.files = files.slice();
+      if (d === activeDraft) {
+        ta.value = draft;
+        resizeComposer();
+        renderComposerAttachments();
+      }
+    };
+    if (!occupied(owner)) return restore(owner);
+    // A newer draft (including a pending upload) must never inherit an old attachment.
+    const take = taskNode('button', 'set-btn', '取回原稿');
+    take.type = 'button';
+    take.onclick = () => {
+      if (draftTarget !== target || (focusedTaskId || '') !== target ||
+          (followUpTarget()?.id || '') !== target)
+        return showToast('请先回到原对话。');
+      if (submitting || occupied(activeDraft)) return showToast('请先处理当前草稿，再取回原稿。');
+      restore(activeDraft);
+      take.remove();
+      ta.focus();
+    };
+    notice.append(' ', take);
   }
   async function submitLive(editor = null, editedFiles = []) {
     const input = editor || ta;
@@ -12424,6 +12684,7 @@ button:disabled { cursor: default; }
         body.answer_waiting = true;
         body.waiting_round = Number(cont.round || 0);
       }
+      if (userRow && files.length && !body.task_id) userRow.uploadTarget = {workspace:body.workspace};
       const r = await fetch(API + '/api/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-FA-Prompt-Token': window.__FA_PROMPT_TOKEN__ || '' },
@@ -12449,19 +12710,9 @@ button:disabled { cursor: default; }
       if (userRow && !userRow.dataset.authoritative && userRow.parentNode) { userRow.remove(); seenMessageIds.delete(userRow.dataset.msgId); }
       if (!userRow?.dataset.authoritative) {
         const message = '发送失败，' + e.message;
-        if ((focusedTaskId || '') === (cont?.id || '')) addEvent(message,cont?.id);
-        else showToast(message);
-      }
-      if (!editor && !userRow?.dataset.authoritative) {
-        const current = owner === activeDraft;
-        const newer = current ? ta.value : owner.text;
-        owner.text = newer ? draft+'\n'+newer : draft;
-        owner.files = files.concat(owner.files);
-        if (current) {
-          ta.value = owner.text;
-          resizeComposer();
-          renderComposerAttachments();
-        }
+        const notice = addEvent(message, cont?.id);
+        if ((focusedTaskId || '') !== (cont?.id || '')) showToast(message);
+        if (!editor) restoreFailedDraft(owner, cont?.id || '', draft, files, notice);
       }
       forceScroll();
       return false;
@@ -13737,6 +13988,36 @@ let rtPolicy, rtInventory, policySeq = 0, policySaving = false;
     }
   }
 
+  function inboxCard(id) {
+    return $$('#inbox-full-list .ib-card').find(el => el.dataset.candId === String(id));
+  }
+
+  function setDispatchBusy(card, active) {
+    const ok = card?.querySelector('.ib-ok[data-label]');
+    if (!ok) return;
+    ok.setAttribute('aria-busy', String(active));
+    ok.lastChild.textContent = active ? '派发中…' : ok.dataset.label;
+    for (const el of card.querySelectorAll('.ib-foot button, .ib-note-box input, .ib-note-box button')) {
+      el.disabled = active;
+    }
+  }
+
+  async function openInboxTask(taskId, candidateId, dispatched = false) {
+    // An in-flight poll can predate the dispatch receipt. Refresh the snapshot
+    // before selecting a task so the composer uses its draft and session.
+    if (refreshTasksInFlight) await refreshTasksInFlight;
+    await refreshTasks();
+    const card = inboxCard(candidateId);
+    if (activeMainView !== 'inbox' || !settings.hidden || !card || card.hidden) return;
+    const task = liveTasks.find(t => t.id === taskId);
+    if (task) return locateTask(task);
+    if (dispatched) {
+      if (focusedTaskId || selectedTask) exitTaskFocus();
+      setMainView('stream');
+      showToast('任务已派发，暂未找到任务记录，请勿重复执行');
+    } else showToast('暂未找到这项任务，请稍后重试');
+  }
+
   async function dispatchCandidate(cand, customNote) {
     if (cand.isFallback || !API) {
       inboxCandidates = inboxCandidates.filter(c => c.id !== cand.id);
@@ -13749,8 +14030,9 @@ let rtPolicy, rtInventory, policySeq = 0, policySaving = false;
     const note = typeof customNote === 'string' ? customNote : (cand.note || '');
     if (inboxDispatching.has(cand.id)) return;
     inboxDispatching.add(cand.id);
-    const tierState = window.__faTierState(rtPolicy?.defaultRuntime || '');
+    setDispatchBusy(inboxCard(cand.id), true);
     try {
+      const tierState = window.__faTierState(rtPolicy?.defaultRuntime || '');
       const r = await fetch(`${API}/api/inbox/candidates/${encodeURIComponent(cand.id)}/execute`, {
         method: 'POST', redirect: 'error',
         headers: { 'Content-Type': 'application/json', 'X-FA-Prompt-Token': window.__FA_PROMPT_TOKEN__ || '' },
@@ -13764,21 +14046,16 @@ let rtPolicy, rtInventory, policySeq = 0, policySaving = false;
       if (!r.ok || !data.ok) { showToast(data.error || '任务未派发，请检查所选 Agent'); return; }
       inboxNoteOpenIds.delete(cand.id);
       inboxDrafts.delete(cand.id);
-      setMainView('stream');
-      if (data.warning) showToast(data.warning);
-      else if (data.action === 'existing') showToast('这条消息已有任务，已为你打开');
       if (typeof pollOnce === 'function') pollOnce();
-      await refreshTasks();
-      if (data.action === 'existing') {
-        const existing = liveTasks.find(t=>t.id === data.task_id);
-        if (existing) locateTask(existing);
-        else showToast('这条消息已有任务，未重复派发');
-      }
+      await openInboxTask(data.task_id, cand.id, true);
+      if (data.warning) showToast(data.warning);
+      else if (data.action === 'existing') showToast('这条消息已有任务，未重复派发');
       loadUnifiedInbox(inboxStatusFilter);
     } catch (err) {
       showToast('派发结果未知，请先查看任务列表');
     } finally {
       inboxDispatching.delete(cand.id);
+      setDispatchBusy(inboxCard(cand.id), false);
     }
   }
 
@@ -14430,22 +14707,13 @@ let rtPolicy, rtInventory, policySeq = 0, policySaving = false;
           if (c.status === 'confirmed' && c.taskId) {
             const viewBtn = document.createElement('button'); viewBtn.type = 'button'; viewBtn.className = 'ib-ok';
             viewBtn.append(makeIcon('i-external-link'), document.createTextNode('查看任务 ' + c.taskId));
-            viewBtn.addEventListener('click', () => {
-              setMainView('stream');
-              const found = (liveTasks || []).find(t => t.id === c.taskId);
-              if (found && typeof locateTask === 'function') locateTask(found);
-            });
+            viewBtn.addEventListener('click', () => openInboxTask(c.taskId, c.id));
             acts.appendChild(viewBtn);
           } else {
             const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'ib-ok';
-            const btnLabel = c.existingTaskId ? `追加到 ${c.existingTaskId}` : '执行';
-            ok.append(makeIcon('i-play'), document.createTextNode(btnLabel));
-            ok.disabled = inboxDispatching.has(c.id);
-            ok.addEventListener('click', async () => {
-              ok.disabled = true;
-              try { await dispatchCandidate(c, noteInputEl ? noteInputEl.value : draft); }
-              finally { ok.disabled = false; }
-            });
+            ok.dataset.label = c.existingTaskId ? `追加到 ${c.existingTaskId}` : '执行';
+            ok.append(makeIcon('i-play'), document.createTextNode(ok.dataset.label));
+            ok.addEventListener('click', () => dispatchCandidate(c, noteInputEl ? noteInputEl.value : draft));
             acts.appendChild(ok);
           }
 
@@ -14469,8 +14737,7 @@ let rtPolicy, rtInventory, policySeq = 0, policySaving = false;
             }
             renderInbox();
             if (opening) {
-              const current = $$('#inbox-full-list .ib-card').find(el => el.dataset.candId === String(c.id));
-              current?.querySelector('.ib-note-box input')?.focus();
+              inboxCard(c.id)?.querySelector('.ib-note-box input')?.focus();
             }
           });
           acts.appendChild(noteBtn);
@@ -14478,6 +14745,7 @@ let rtPolicy, rtInventory, policySeq = 0, policySaving = false;
           foot.append(acts);
 
           card.appendChild(foot);
+          if (inboxDispatching.has(c.id)) setDispatchBusy(card, true);
           fullList.appendChild(card);
           if (card.dataset.candId === focusedId) {
             card.tabIndex = -1;
@@ -14771,7 +15039,18 @@ let rtPolicy, rtInventory, policySeq = 0, policySaving = false;
     }
     $('#board-summary').textContent = lanes.childElementCount ? ''
       : q || boardAgent.value || state !== 'all' ? '没有符合条件的任务' : '暂无任务，点击「新任务」开始。';
+    // Polling can move a task to a different lane while the user tabs through
+    // the board. Follow its ID, never the card or action now in that position.
+    const active = document.activeElement;
+    const focusedId = cols.contains(active) && active.closest('.b-card')?.dataset.id;
     cols.replaceChildren(lanes);
+    if (focusedId) {
+      const card = cols.querySelector('.b-card[data-id="' + cssEscape(focusedId) + '"]');
+      const action = card && Array.from(card.querySelectorAll('button:enabled, [tabindex="0"]'))
+        .find(el => el.className === active.className &&
+          el.getAttribute('aria-label') === active.getAttribute('aria-label'));
+      (action || card?.querySelector('.b-open') || boardSearch).focus({preventScroll:true});
+    }
   }
 
   // ---- 主 Router 确定性证据核验条（已核验 / 未验证 / 存疑 + 一键打回核实） ----

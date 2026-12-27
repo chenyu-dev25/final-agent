@@ -44,6 +44,7 @@ class UserImageHistoryTests(unittest.TestCase):
         self.assertNotIn(str(home), str(stored))
         server._restore_events(stored)
         public, = call("events", token="")["events"]
+        self.assertIs(public["has_uploads"], True)
         self.assertNotIn("image_uploads", public)
         self.assertNotIn("file_uploads", public)
         self.assertNotIn("files", public)

@@ -603,6 +603,44 @@ def _runtime_issue(runtime: str, detail: str, *, empty: bool = False) -> str:
 _IDLE_SECONDS = 240.0
 
 
+_CODEX_TOOLS = {
+    "command_execution": "执行命令",
+    "mcp_tool_call": "调用 MCP 工具",
+    "file_change": "修改文件",
+    "web_search": "搜索网页",
+    "collab_tool_call": "协调子任务",
+}
+
+
+def _codex_tool_activity(event_type, item, sizes, progress, on_activity):
+    # The activity stream is persisted. Neither commands nor tool arguments,
+    # search terms, paths or tool output should be copied into it.
+    tool_id = item.get("id")
+    if not isinstance(tool_id, str) or not tool_id:
+        return
+    if tool_id in sizes and sizes[tool_id] is None:
+        return  # Terminal IDs stay closed until the next turn, even across replays.
+    label = _CODEX_TOOLS[item["type"]]
+    if event_type == "item.started":
+        if tool_id in sizes:
+            return
+        sizes[tool_id] = 0
+        progress()
+        _emit(on_activity, f"\n▶ {label}\n")
+    elif event_type == "item.updated" and item["type"] == "command_execution":
+        # Only advancing output extends the idle deadline. Never retain its contents.
+        output = item.get("aggregated_output")
+        if tool_id in sizes and isinstance(output, str) and len(output) > sizes[tool_id]:
+            sizes[tool_id] = len(output)
+            progress()
+    elif event_type == "item.completed":
+        sizes[tool_id] = None
+        if (item.get("status", "completed") == "completed"
+                and not item.get("error") and item.get("exit_code") in (0, None)):
+            progress()
+            _emit(on_activity, f"\n✓ {label}\n")
+
+
 class _CommandWatchdog(threading.Thread):
     """One clock per process group. Explicit timeouts are absolute limits."""
 
@@ -975,7 +1013,7 @@ class PiAdapter:
             model: str = "", tier: str = "", routing_reason: str = "",
             runtime: str = "", native_session: str = "", on_session=None, pi_session_file: str = "",
             expected_binding=None, on_activity=None, session_model: str = "", text_only: bool = False,
-            images=(), on_permission=None, on_started=None) -> PiResult:
+            images=(), on_permission=None, on_started=None, on_turn_completed=None) -> PiResult:
         """跑一轮指定执行器。永不抛异常：启动失败/超时/非零退出都转成失败结果。"""
         if cwd is None:
             cwd = task_workspace(task_id or "adhoc")
@@ -1045,6 +1083,8 @@ class PiAdapter:
                 image_input["on_permission"] = on_permission
             if on_started is not None:
                 image_input["on_started"] = on_started
+            if rt == "codex" and on_turn_completed is not None:
+                image_input["on_turn_completed"] = on_turn_completed
             if relay:
                 try:
                     with runtime_protocols.task_endpoint(relay, rt, model, env, argv, runtime_policy._root(),
@@ -1066,7 +1106,7 @@ class PiAdapter:
             return self._run_command(*args, **image_input)
 
     def _run_command(self, argv, cwd, env, rt, task_id, session_id, native_session, on_session, on_delta, on_activity=None,
-                     *, images=(), prompt="", on_permission=None, on_started=None):
+                     *, images=(), prompt="", on_permission=None, on_started=None, on_turn_completed=None):
         bridge_input = None
         with ExitStack() as resources:
             # Aider 把 EOF 当成默认同意。预填否定答复，阻止非交互任务确认抓取和安装。
@@ -1119,6 +1159,8 @@ class PiAdapter:
         message_deltas: list[str] = []
         assistant_texts: list[str] = []  # message_end 权威 assistant 文本（按序）
         saw_pi_event = False
+        codex_finished = False
+        codex_tool_sizes: dict[str, Optional[int]] = {}
         watchdog = _CommandWatchdog(proc, self._timeout)
 
         def publish(chunk: str) -> None:
@@ -1136,10 +1178,13 @@ class PiAdapter:
         stderr_thread.start()
         watchdog.start()
 
-        def is_alive():
+        def active():
             with self._running_lock:
                 return (not self._closing and task_id not in self._canceled
-                        and watchdog.expired_after is None and proc.poll() is None)
+                        and watchdog.expired_after is None)
+
+        def is_alive():
+            return active() and proc.poll() is None
 
         binding_error = ""
         stream_error = ""
@@ -1204,12 +1249,33 @@ class PiAdapter:
                             if binding_error:
                                 continue
                     # CLI 可能在失败时仍以 0 退出，或在断线重试后成功。
-                    if rt == "codex" and etype in ("error", "turn.failed"):
-                        saw_pi_event = True
-                        stream_error = _runtime_issue(rt, str(evt.get("error") or evt.get("message") or ""))
-                        continue
-                    if rt == "codex" and etype == "turn.completed":
-                        stream_error = ""
+                    if rt == "codex":
+                        if etype in ("thread.started", "turn.started"):
+                            assistant_texts.clear()
+                            codex_tool_sizes.clear()
+                            codex_finished = False
+                        if etype in ("error", "turn.failed") or (etype == "turn.completed" and evt.get("error")):
+                            saw_pi_event = True
+                            if etype != "error":
+                                codex_finished = True
+                            assistant_texts.clear()
+                            stream_error = _runtime_issue(rt, str(evt.get("error") or evt.get("message") or ""))
+                            continue
+                        if codex_finished:
+                            continue  # No more output until a new turn. Failures above still win.
+                        if etype == "turn.completed":
+                            codex_finished = True
+                            saw_pi_event = True
+                            if not assistant_texts:
+                                continue
+                            stream_error = ""
+                            # A completed turn can precede CLI exit. This is a
+                            # timing signal only; cancellation and exit code still win.
+                            if on_turn_completed is not None and active():
+                                try:
+                                    on_turn_completed()
+                                except Exception:
+                                    pass
                     if rt == "claude" and etype in ("assistant", "result"):
                         if evt.get("is_error") or evt.get("error"):
                             saw_pi_event = True
@@ -1257,13 +1323,18 @@ class PiAdapter:
                         saw_pi_event = True
                         item = evt.get("item") if isinstance(evt.get("item"), dict) else {}
                         itype = item.get("type")
-                        if etype == "item.started" and itype == "command_execution":
-                            cmd_s = str(item.get("command") or "").strip()
-                            if cmd_s:
-                                publish(f"\n▶ {cmd_s[:140]}\n")
+                        if rt == "codex" and isinstance(itype, str) and itype in _CODEX_TOOLS:
+                            _codex_tool_activity(etype, item, codex_tool_sizes, watchdog.progress, on_activity)
                         elif etype == "item.completed" and itype in ("agent_message", "message"):
-                            t = str(item.get("text") or "")
-                            if t.strip():
+                            t = item.get("text")
+                            if (not isinstance(t, str) or not t.strip() or item.get("role", "assistant") != "assistant"
+                                    or item.get("status", "completed") != "completed"):
+                                continue
+                            if item.get("phase") == "commentary":
+                                watchdog.progress()
+                                _emit(on_activity, t + "\n")
+                            elif item.get("phase") in (None, "final_answer"):
+                                # Earlier CLIs did not emit phases or turn.completed.
                                 assistant_texts.append(t)
                                 publish(t + "\n")
                     elif isinstance(etype, str) and etype in ("system", "assistant", "user", "result"):
@@ -1285,7 +1356,7 @@ class PiAdapter:
                             assistant_texts.append(evt["result"].strip())
                     # unknown structured events 忽略；raw JSON 不落 raw_out、不透 on_delta
                     continue
-                if saw_pi_event:
+                if saw_pi_event or (rt == "codex" and not self._cli.endswith(".py")):
                     continue                     # known JSON stream 开始后 raw line 忽略
                 raw_out.append(line)             # 仅 backward-compatible plain stdout
                 _emit(on_delta, line)               # legacy 纯文本行原样流式
@@ -1300,9 +1371,13 @@ class PiAdapter:
             _close(proc.stdout)
             _close(proc.stderr)
             watchdog.cancel()
-            if task_id is not None:
-                with self._running_lock:
+            with self._running_lock:
+                canceled = self._closing or task_id in self._canceled
+                if task_id is not None and self._running.get(task_id) is proc:
                     self._running.pop(task_id, None)
+        if rt == "codex" and canceled:
+            # A CLI may acknowledge SIGTERM and still exit zero during teardown.
+            return PiResult(False, "stopped", cwd)
         err = "".join(stderr_parts)
         out_raw = "".join(raw_out)
         if blocked:

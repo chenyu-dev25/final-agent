@@ -101,7 +101,8 @@ _TASK_NUM_RE = re.compile(r"(?:任务|第)\s*(\d{1,4})\s*(?:个|号)?")
 
 _squilla_lock = threading.Lock()
 _squilla_model = None
-_squilla_init_attempted = False
+_squilla_root = None
+_squilla_retry_after = 0.0
 _squilla_init_error = ""
 
 
@@ -163,16 +164,17 @@ def default_squilla_asset_root() -> Path:
 
 
 def _get_squilla_model():
-    global _squilla_model, _squilla_init_attempted, _squilla_init_error
+    global _squilla_model, _squilla_root, _squilla_retry_after, _squilla_init_error
     if os.environ.get("FA_DISABLE_SQUILLA") == "1":
         return None
-    if _squilla_model is not None:
-        return _squilla_model
+    root = default_squilla_asset_root()
     with _squilla_lock:
-        if _squilla_model is not None or _squilla_init_attempted:
+        # The router and local inbox can start before the assets arrive.
+        # A missing directory must not disable either for the process lifetime.
+        if root != _squilla_root:
+            _squilla_root, _squilla_model, _squilla_retry_after = root, None, 0.0
+        if _squilla_model is not None or time.monotonic() < _squilla_retry_after:
             return _squilla_model
-        _squilla_init_attempted = True
-        root = default_squilla_asset_root()
         if not root.is_dir():
             _squilla_init_error = f"assets not found: {root}"
             return None
@@ -181,7 +183,10 @@ def _get_squilla_model():
                 warnings.simplefilter("ignore")
                 from squilla_local import LightGBMRouterModel
                 _squilla_model = LightGBMRouterModel(model_root=root)
+            _squilla_init_error = ""
         except Exception as exc:
+            # A partial download or broken installation can be expensive to load.
+            _squilla_retry_after = time.monotonic() + 30
             _squilla_init_error = str(exc)
             _squilla_model = None
         return _squilla_model

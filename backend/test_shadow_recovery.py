@@ -183,6 +183,20 @@ class RecoveryTests(unittest.TestCase):
 
 
 class RouterConnectionTests(unittest.TestCase):
+    def test_router_uses_system_trust_on_first_attempt_and_stops_on_tls_error(self):
+        import ssl
+        router = RouterLLM(base_url="https://invalid.test/v1", api_key="fixture")
+        error = urllib.error.URLError(ssl.SSLCertVerificationError("certificate rejected"))
+        with patch("router_llm.tls_context", wraps=ssl.create_default_context) as tls, \
+                patch("urllib.request.urlopen", side_effect=error) as send:
+            with self.assertRaises(urllib.error.URLError):
+                router._open_chat_completions({})
+            send.assert_called_once()
+            tls.assert_called_once()
+            context = send.call_args.kwargs["context"]
+            self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+            self.assertTrue(context.check_hostname)
+
     def test_only_retry_before_any_request_was_accepted(self):
         router = RouterLLM(base_url="https://invalid.test/v1", api_key="fixture")
         for transient in (ConnectionRefusedError(), socket.gaierror(socket.EAI_AGAIN, "temporary")):

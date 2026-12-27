@@ -67,6 +67,31 @@ class TimingTests(unittest.TestCase):
         server._recover_deliveries()
         self.assertEqual(self.api("tasks.json")["tasks"][0]["timing"], final)
 
+    def test_codex_completion_separates_process_exit_from_answer(self):
+        task = self.engine.create("sample", request_id="sample", workspace=self.home, runtime="codex")
+        self.engine.mark_running(task.id)
+
+        def run(*args, on_started, on_turn_completed, **kwargs):
+            on_started()
+            on_turn_completed()
+            on_turn_completed()
+            time.sleep(0.025)
+            return adapters.PiResult(True, "done", self.home)
+
+        with patch.object(self.adapter, "run", run), patch.object(server.runtime_policy, "allowed", return_value=True):
+            server.run_task_rounds(task.id)
+        events = self.api("events?since=0")["events"]
+        phases = [e["timing"] for e in events if e["kind"] == "agent_timing"]
+        self.assertEqual([p["phase"] for p in phases], ["starting", "running", "finishing", "returning"])
+        result, = [json.loads(e["text"]) for e in events if e["kind"] == "delivery"]
+        final = result["execution"]["timing"]
+        self.assertTrue(result["ok"])
+        self.assertIsNone(phases[2]["finish_ms"])
+        self.assertEqual(phases[2]["run_ms"], final["run_ms"])
+        self.assertGreaterEqual(final["finish_ms"], 24)
+        self.assertEqual(sum(final[k] for k in ("launch_ms", "run_ms", "finish_ms", "return_ms")),
+                         final["elapsed_ms"])
+
     def test_user_timestamp_survives_retry_and_replay(self):
         saved = []
         store = Mock()
@@ -84,6 +109,38 @@ class TimingTests(unittest.TestCase):
         self.assertEqual(self.api("tasks.json")["tasks"][0]["timing"], starting)
         self.assertEqual(self.api("events?since=0")["events"][0]["time"], 100)
         self.assertEqual(timer.mark("stopped")["dispatch_ms"], 1250)
+
+    def test_inbox_dispatch_includes_routing_without_copying_source_to_events(self):
+        source = Mock()
+        source.get_candidate.return_value = dict(source="github", text="summary", time=10)
+        source.build_execution_prompt.return_value = "summary", "internal details"
+        with patch.object(server, "_pin_runtime", return_value=True), \
+                patch.object(server, "_source_runtime", return_value="pi"), \
+                patch.object(server, "_enqueue_launch") as enqueue:
+            receipt = server._dispatch_candidate(source, "sample", "pi", "", "fast", {}, received_at=98)
+        enqueue.assert_called_once_with(receipt["task_id"])
+        task = self.engine.worker_snapshot(receipt["task_id"])
+        self.assertFalse(server._events)
+        with patch.object(server.time, "time", return_value=100):
+            self.assertEqual(server._RoundTimer(task, None).dispatch_ms, 2000)
+            task.round = 1
+            task.round_request_ids[1] = ["next"]
+            self.assertIsNone(server._RoundTimer(task, None).dispatch_ms)
+
+    def test_local_inbox_dispatch_counts_from_confirmation(self):
+        source = Mock()
+        source.get_candidate.return_value = dict(id="local", text="sample", time=10)
+        source.build_execution_prompt.return_value = "summary", "confirm"
+        source.find_session_task.return_value = None
+        with patch.object(server, "_pin_runtime", return_value=True), \
+                patch.object(server, "_source_runtime", return_value="pi"), \
+                patch.object(server, "_get_local_inbox", return_value=source), \
+                patch.object(server, "_effects", Mock()):
+            result = server._execute_local_inbox_candidate(
+                "local", runtime="pi", tier_preference="fast", received_at=99.25)
+        task = self.engine.worker_snapshot(result["task_id"])
+        with patch.object(server.time, "time", return_value=100):
+            self.assertEqual(server._RoundTimer(task, None).dispatch_ms, 750)
 
     def test_dispatch_rejects_bad_or_missing_receipt(self):
         user = dict(kind="user", request_id="first")

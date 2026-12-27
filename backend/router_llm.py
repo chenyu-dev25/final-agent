@@ -22,7 +22,7 @@ from __future__ import annotations
 import json
 import os
 import socket
-import ssl
+from runtime_protocols import tls_context
 import threading
 import time
 import urllib.error
@@ -463,32 +463,28 @@ class RouterLLM:
         headers = {"Content-Type": "application/json",
                    "Authorization": "Bearer " + key}
         req = urllib.request.Request(base + "/chat/completions", data=body, headers=headers)
-        if base.startswith(("http://127.0.0.1", "http://localhost", "https://127.0.0.1", "https://localhost")):
-            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-            send = opener.open
+        # Match the execution bridge's trust store on the first connection.
+        # An empty Python CA bundle otherwise adds a failed handshake per call.
+        options = {"timeout": self._timeout}
+        if req.host.split(":", 1)[0].lower() in ("127.0.0.1", "localhost"):
+            handlers = [urllib.request.ProxyHandler({})]
+            if req.type == "https":
+                handlers.append(urllib.request.HTTPSHandler(context=tls_context()))
+            send = urllib.request.build_opener(*handlers).open
         else:
             send = urllib.request.urlopen
+            if req.type == "https":
+                options["context"] = tls_context()
         try:
-            return send(req, timeout=self._timeout)
+            return send(req, **options)
         except urllib.error.URLError as exc:
             # Retry a refused connection or temporary DNS failure once before
             # any request was accepted. Never replay a timeout, response or tool.
             if isinstance(exc.reason, ConnectionRefusedError) or (
                     isinstance(exc.reason, socket.gaierror) and exc.reason.errno == socket.EAI_AGAIN):
                 time.sleep(0.2)
-                return send(req, timeout=self._timeout)
-            if not isinstance(exc.reason, ssl.SSLCertVerificationError):
-                raise
-            # python.org 的 Python 不带根证书时，回退到 macOS 系统证书束重试一次
-            system_ca = "/etc/ssl/cert.pem"
-            if not os.path.exists(system_ca):
-                raise
-            req = urllib.request.Request(base + "/chat/completions", data=body, headers=headers)
-            ctx = ssl.create_default_context(cafile=system_ca)
-            if send is urllib.request.urlopen:
-                return send(req, timeout=self._timeout, context=ctx)
-            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ctx))
-            return opener.open(req, timeout=self._timeout)
+                return send(req, **options)
+            raise
 
     def _chat_messages(self, messages: list[dict[str, Any]],
                        tools: Optional[list[dict[str, Any]]] = None,

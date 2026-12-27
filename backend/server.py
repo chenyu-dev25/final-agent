@@ -118,7 +118,13 @@ def _get_automations() -> AutomationManager:
     global _automations
     with _auto_lock:
         if _automations is None:
-            _automations = AutomationManager()
+            # Isolated servers must never run schedules from the default desktop.
+            path = os.environ.get("FA_AUTOMATIONS_PATH")
+            if not path and (os.environ.get("FA_STATE_PATH") or os.environ.get("FA_OUT_DIR")):
+                state = Path(os.environ.get("FA_STATE_PATH") or os.path.join(out_base(), "state.sqlite3"))
+                if state.expanduser().resolve() != (Path(adapters.default_out_base()) / "state.sqlite3").resolve():
+                    path = state.with_name(state.name + ".automations.json")
+            _automations = AutomationManager(path=path)
         return _automations
 
 
@@ -364,7 +370,9 @@ def _select_smart_runtime(text: str, workspace: str = "", llm_runtime: str = "",
 
 
 def _dispatch_source(title, prompt, runtime, source, *, workspace="", tier_preference="auto", tier_models=None,
-                     tier_request=None):
+                     tier_request=None, received_at=None):
+    if received_at is None:
+        received_at = time.time()
     if not prompt.strip() or not runtime:
         raise ValueError("请检查任务描述和执行器")
     if workspace:
@@ -379,7 +387,10 @@ def _dispatch_source(title, prompt, runtime, source, *, workspace="", tier_prefe
         title + "\n\n" + prompt, request_id=source + "-" + uuid.uuid4().hex,
         tier=decision.tier, model=decision.model, runtime=runtime, workspace=workspace,
         routing_mode=decision.mode, routing_reason=decision.reason, dispatch=decision.dispatch, source_type=source,
-        tier_models=decision.tier_models, route_meta=decision.route_meta,
+        # Direct sources have no user event. Keep just the acceptance time in
+        # the first round's route so a restart can still report queue time.
+        tier_models=decision.tier_models,
+        route_meta={**(decision.route_meta or {}), "source_received_at": received_at},
     )
     _enqueue_launch(task.id)
     return task
@@ -428,18 +439,18 @@ def _tick_inbox():
 
 
 def _automation_loop() -> None:
-    while True:
-        time.sleep(30)
-        if _shutting_down.is_set():
+    # Check this minute before waiting. Preserve the inbox's initial delay.
+    while not _shutting_down.is_set():
+        try:
+            _get_automations().tick(_dispatch_automation_item)
+        except Exception as exc:
+            print("定时任务检查失败", type(exc).__name__, flush=True)
+        if _shutting_down.wait(30):
             return
         try:
             _tick_inbox()
         except Exception as exc:
             print("本地收件箱 分支查询暂不可用", type(exc).__name__)
-        try:
-            _get_automations().tick(_dispatch_automation_item)
-        except Exception as exc:
-            print("定时任务检查失败", type(exc).__name__, flush=True)
 
 
 def _get_memory() -> HermesMemory:
@@ -668,6 +679,10 @@ def _dispatch_ms(task, request_id, started_at):
     if any(request_id in ids for number, ids in task.round_request_ids.items()
            if number != task.round and ids):
         return None
+    if task.round == 0 and task.source_type != "manual":
+        received = task.route_meta.get("source_received_at")
+        if type(received) in (int, float) and 0 < received <= started_at:
+            return round((started_at - received) * 1000)
     with _events_lock:
         for event in reversed(_events):
             if event.get("kind") != "user" or event.get("request_id") != request_id:
@@ -691,7 +706,7 @@ class _RoundTimer:
         self.origin = time.monotonic()
         self.started_at = time.time()
         self.dispatch_ms = _dispatch_ms(task, self.request_id, self.started_at) if ids else None
-        self.launch = self.returning = None
+        self.launch = self.finishing = self.returning = None
 
     def mark(self, phase):
         with _events_lock:
@@ -702,12 +717,18 @@ class _RoundTimer:
             elapsed = max(0, round((time.monotonic() - self.origin) * 1000))
             if phase == "running":
                 self.launch = elapsed
+            if phase == "finishing":
+                if self.launch is None or self.finishing is not None or self.returning is not None:
+                    return
+                self.finishing = elapsed
             if phase == "returning" or (phase == "stopped" and self.launch is not None and self.returning is None):
                 self.returning = elapsed
+            run_end = self.finishing if self.finishing is not None else self.returning
             timing = dict(phase=phase, started_at=self.started_at, phase_at=time.time(),
                           dispatch_ms=self.dispatch_ms, elapsed_ms=elapsed, launch_ms=self.launch,
-                          run_ms=None if self.launch is None or self.returning is None
-                          else self.returning - self.launch,
+                          run_ms=None if self.launch is None or run_end is None else run_end - self.launch,
+                          finish_ms=None if self.finishing is None or self.returning is None
+                          else self.returning - self.finishing,
                           return_ms=None if self.returning is None or phase != "done"
                           else elapsed - self.returning)
             if phase in ("stopped", "done"):
@@ -1345,6 +1366,8 @@ def _run_agent_round(task, cwd, input_text, request_id, on_task_delta, timer):
     kwargs = dict(cwd=cwd, task_id=task_id, on_delta=publish_worker_chunk)
     if timer:
         kwargs["on_started"] = lambda: timer.mark("running")
+        if task.runtime == "codex":
+            kwargs["on_turn_completed"] = lambda: timer.mark("finishing")
     if task.model or task.tier != "standard" or (task.runtime and task.runtime != "pi"):
         kwargs.update(model=task.model, tier=task.tier, routing_reason=task.routing_reason, runtime=task.runtime)
     if _state_store is not None and isinstance(_adapter, adapters.PiAdapter):
@@ -2476,7 +2499,9 @@ def handle_execute_git_candidate(
         return _dispatch_candidate(_get_git_source(), candidate_id, runtime, note, tier_preference, tier_models)
 
 
-def _dispatch_candidate(source, candidate_id, runtime, note, tier_preference, tier_models):
+def _dispatch_candidate(source, candidate_id, runtime, note, tier_preference, tier_models, *, received_at=None):
+    if received_at is None:
+        received_at = time.time()
     cand = source.get_candidate(candidate_id)
     if cand is None:
         return None
@@ -2488,7 +2513,7 @@ def _dispatch_candidate(source, candidate_id, runtime, note, tier_preference, ti
     if not chosen_rt:
         return {"ok": False, "error": "请选择可用的执行器"}
     task = _dispatch_source(title, worker_prompt, chosen_rt, str(cand.get("source") or "git"),
-                            tier_request=_candidate_request(cand, note),
+                            tier_request=_candidate_request(cand, note), received_at=received_at,
                             tier_preference=tier_preference or "auto", tier_models=tier_models)
     try:
         updated = source.mark_confirmed(candidate_id, task_id=task.id, runtime=chosen_rt, note=note)
@@ -2545,6 +2570,7 @@ def _execute_local_inbox_candidate(
     tier_preference: str = "auto",
     tier_models: Optional[dict] = None,
     include_context: bool = False,
+    received_at: Optional[float] = None,
 ) -> Optional[dict]:
     """Direct-dispatch a LocalInbox candidate message into FA Engine without an extra Router round-trip.
 
@@ -2552,6 +2578,8 @@ def _execute_local_inbox_candidate(
     (non-stopped) FA task, appends the new message directly to that existing task and its
     current Agent runtime instead of creating a duplicate task.
     """
+    if received_at is None:
+        received_at = time.time()
     jm = _get_local_inbox()
     cand = jm.get_candidate(candidate_id)
     if cand is None:
@@ -2575,7 +2603,7 @@ def _execute_local_inbox_candidate(
         if existing_task is not None and existing_task.state not in (STOPPING, STOPPED):
             prior_state = existing_task.state
             append_prompt = jm.build_append_prompt(cand, note=note)
-            append_event("user", title, request_id=request_id, message_id=request_id, id=request_id)
+            append_event("user", title, request_id=request_id, message_id=request_id, id=request_id, time=received_at)
             updated_task = _engine.append(existing_tid, append_prompt, request_id=request_id, images=images)
             if updated_task is not None:
                 receipt = _local_inbox_receipt(jm, cand["id"], updated_task, note, context_request)
@@ -2618,7 +2646,7 @@ def _execute_local_inbox_candidate(
         return {"ok": False, "error": decision.unavailable()}
     if images and not _route_new_images(decision, chosen_runtime, full_prompt):
         return {"ok": False, "error": decision.unavailable()}
-    append_event("user", title, request_id=request_id, message_id=request_id, id=request_id)
+    append_event("user", title, request_id=request_id, message_id=request_id, id=request_id, time=received_at)
     task = _engine.create(
         full_prompt,
         request_id=request_id,
@@ -2935,7 +2963,8 @@ class Handler(BaseHTTPRequestHandler):
                     if not self._prompt_token_ok():
                         item["text"] = "请在 FA 桌面端查看本机路径。"
                 if "image_uploads" in event or "file_uploads" in event:
-                    item = events[i] = event.copy()
+                    item = events[i] = events[i].copy()
+                    item["has_uploads"] = bool(event.get("image_uploads") or event.get("file_uploads"))
                     for field, key in (("image_uploads", "images"), ("file_uploads", "files")):
                         names = item.pop(field, None)
                         if names and self._prompt_token_ok():
@@ -3922,7 +3951,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"ok": False, "error": "请在 FA 桌面端处理消息"}, 403)
                 source = _candidate_source(cid) if parts[1] == "inbox" else _get_local_inbox()
                 if act == "execute":
-                    options = dict(runtime=str(data.get("runtime") or ""), note=str(data.get("note") or ""),
+                    options = dict(received_at=time.time(),
+                                   runtime=str(data.get("runtime") or ""), note=str(data.get("note") or ""),
                                    tier_preference=str(data.get("tier_preference") or "auto"),
                                    tier_models=data.get("tier_models") if isinstance(data.get("tier_models"), dict) else None)
                     try:
@@ -4127,7 +4157,6 @@ def main() -> None:
     threading.Thread(target=lambda: classify_with_squilla("warmup"), daemon=True, name="squilla-warmup").start()
     router_thread = threading.Thread(target=router_loop, daemon=True, name="router-loop")
     router_thread.start()
-    threading.Thread(target=_automation_loop, daemon=True, name="automation-loop").start()
     threading.Thread(target=watch_parent, daemon=True, name="watch-parent").start()
 
     append_event("router", "FA Router 已启动（dsh superagent 模式 · runtime=%s · 大脑=%s）" % (
@@ -4141,6 +4170,8 @@ def main() -> None:
         _bots.start()
     print("FA Router Web → http://127.0.0.1:%d/（Ctrl+C 退出）" % args.port)
     try:
+        # The first tick may dispatch immediately. Wait for the listener to bind.
+        threading.Thread(target=_automation_loop, daemon=True, name="automation-loop").start()
         server.serve_forever()
     except KeyboardInterrupt:
         pass
