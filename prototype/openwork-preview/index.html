@@ -488,7 +488,7 @@ svg { display: block; }
 }
 .tier-menu[hidden] { display: none; }
 #tier-menu {
-  bottom: calc(100% + 6px); width: 202px; padding: 5px; max-height: 65vh;
+  bottom: calc(100% + 6px); width: 222px; padding: 5px; max-height: 65vh;
   overflow-y: auto; overscroll-behavior: contain;
   box-shadow: 0 12px 46px #05061222, 0 3px 10px #1212190c;
 }
@@ -501,6 +501,11 @@ svg { display: block; }
 }
 #tier-menu .ico { flex: none; }
 #tier-menu .tier-opt-check { margin-left: auto; }
+#tier-menu .tier-opt-name { min-width: 0; text-align: left; }
+#tier-menu .tier-opt-name[data-model]::after {
+  content: attr(data-model); display: block; color: var(--muted); font-size: 11px;
+  overflow: hidden; text-overflow: ellipsis;
+}
 .tier-opt[aria-checked="false"] .tier-opt-check { visibility: hidden; }
 #tier-menu #tier-open-settings {
   color: var(--muted); border-radius: 0; border-top: 1px solid var(--line);
@@ -6263,12 +6268,12 @@ button:disabled { cursor: default; }
         </div>
 
         <div class="settings-page tiers-page" data-page="tiers" hidden>
-          <p class="lede">主助手负责对话和分派。执行任务时，FA 默认按难度选择档位。</p>
+          <p class="lede">主 Router 负责对话和分派。下方四个档位用于选择执行任务的模型。使用原生模型的 Agent 沿用自己的配置。</p>
 
           <div class="prov-card" id="prov-card">
             <div class="prov-head">
               <div>
-                <div class="prov-title">主助手</div>
+                <div class="prov-title">主助手（主 Router）</div>
                 <div class="prov-sub" id="prov-hint">正在读取本机配置…</div>
               </div>
               <div class="prov-seg" role="group" aria-label="服务预设">
@@ -8064,8 +8069,14 @@ button:disabled { cursor: default; }
     $$('.fa-dd[data-tier-model]').forEach(dd => {
       const id = dd.dataset.tierModel;
       if (!TIER_META[id]) return;
-      renderDropdown(dd, TIER_META[id].model, val => {
-        if (tierModelId(TIER_META[id].model) === val) return;
+      const modelId = tierModelId(TIER_META[id].model);
+      const option = $('[data-tier="' + id + '"]', tierMenu);
+      const label = $('.tier-opt-name', option);
+      label.dataset.model = tierModelName(modelId);
+      option.title = modelId;
+      option.setAttribute('aria-label', label.textContent + ' · ' + label.dataset.model);
+      renderDropdown(dd, modelId, val => {
+        if (modelId === val) return;
         TIER_META[id].model = val;
         saveTierSelection();
         syncTierModelLabels();
@@ -12345,7 +12356,8 @@ button:disabled { cursor: default; }
             const model = e.text.match(/大脑=([^）]+)/);
             if (model && runtimeModel && !runtimeModel.dataset.current) {
               const m = model[1].trim();
-              runtimeModel.textContent = m;
+              runtimeModel.textContent = '主 Router · ' + tierModelName(m);
+              runtimeModel.title = '配置模型档位 · 主 Router · ' + m;
               runtimeModel.classList.toggle('is-warn', /未配置|降级/.test(m));
             }
             if (runtimeBar) runtimeBar.hidden = false;
@@ -15497,7 +15509,8 @@ let rtPolicy, rtInventory, policySeq = 0, policySaving = false;
     function setActiveModel(model) {
       const active = document.getElementById('runtime-model');
       if (active && model) {
-        active.textContent = model;
+        active.textContent = '主 Router · ' + model.split('/').pop();
+        active.title = '配置模型档位 · 主 Router · ' + model;
         active.dataset.current = model;
         active.classList.remove('is-warn');
       }

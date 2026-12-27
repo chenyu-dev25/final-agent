@@ -235,10 +235,10 @@ def _ready_agents() -> list[str]:
     ]
 
 
-def _ready_for_model(model, p, ready):
+def _ready_for_model(model, p, ready=None):
     # A working FA key can replace missing native login, never installation or cooldown.
     if not runtime_policy.managed(model, p):
-        return ready
+        return _ready_agents() if ready is None else ready
     return [r["id"] for r in adapters.detect_runtimes()
             if r["available"] and r["id"] not in runtime_policy.NATIVE_ONLY
             and not _is_runtime_cooled_down(r["id"])]
@@ -285,7 +285,7 @@ def _pin_runtime(decision, runtime: str, required=None, *, default=False) -> boo
     if p is None:
         return False
     managed = runtime_policy.managed(decision.model, p)
-    if default and runtime not in _ready_for_model(decision.model, p, _ready_agents()):
+    if default and runtime not in _ready_for_model(decision.model, p):
         decision.dispatch = {"blocked": f"默认执行器 {RUNTIME_LABELS[runtime]} 暂不可用，请检查安装、登录状态或手动指定其他执行器。"}
         return False
     if not runtime_policy.binding(runtime, decision.model, p):
@@ -812,6 +812,12 @@ def emit_delivery(task_id: str, ok: bool, text: str, source: str,
     # Verify literal lists against the user's own input. Keep the worker transcript intact.
     if ok and task.source_type == "manual" and not task.external:
         original = _original_request(ids, instruction)
+        # Keep the artifact review and receipt, but don't replace a verified
+        # single value with a prose summary when the user requested that value.
+        if round_artifacts and ver.get("verdict") == "verified" and len(ids) <= 1:
+            answer = notices.visible_reply(task.result)
+            if len(answer) <= notices.MAX_RESULT_CHARS and supervision.exact_reply(original, answer):
+                text, source = answer, "worker"
         added = supervision.added_ids(original)
         if not added and round_no == 1:
             added = supervision.added_ids(original, _original_request(task.round_request_ids.get(0, []), task.text))
@@ -2078,7 +2084,7 @@ def _dispatch_manual(text, request_id, runtime, workspace, tier_preference, tier
         text,
         tier_preference=tier_preference,
         tier_models=tier_models,
-        squilla_pred=squilla_pred,
+        squilla_pred=squilla_pred, use_squilla=False,  # already attempted before dispatch
     )
     use_local_agents = isinstance(_adapter, PiAdapter) and _adapter.uses_local_agents
     if not workspace and use_local_agents and _PROJECT_INTENT.search(intent):

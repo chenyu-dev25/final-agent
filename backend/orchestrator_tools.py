@@ -28,10 +28,15 @@ from engine import (
     Engine,
 )
 
+# A leading instruction can unbind a selected task. Never match a quoted
+# instruction, a negation, or a phrase embedded later in the request.
 NEW_TASK_REQUEST = re.compile(
-    r"^(?:\s*(?:请|帮我|麻烦你?)\s*)?(?:另起(?:一[个件条])?(?:新?任务|事情|事)|"
-    r"新建(?:一[个件条])?(?:新?任务|事情|事)|(?:另外|另|再)开(?:一[个件条])?(?:新?任务|事情|事)|"
-    r"新任务|另一[个件条](?:新?任务|事情|事))|^\s*(?:please\s+)?(?:start|create)\s+(?:a\s+)?(?:new|separate)\s+task\b",
+    r"^(?:\[工作区: [^\n]+\]\n)?\s*(?:"
+    r"(?:请\s*)?(?:(?:帮我|麻烦你?)\s*)?(?:"
+    r"(?:另起|新建|新开|单独开|另外开|另开|再开|重开)\s*(?:一[个件条段]?)?\s*新?"
+    r"(?:任务|事情|事(?!务)|(?:会话|对话)(?=$|[\s，。！？、:：,.!?]|帮我|处理|执行|继续|用|来|做))|"
+    r"新任务|另一[个件条](?:新?任务|事情|事))|"
+    r"(?:please\s+)?(?:start|create|open)\s+(?:a\s+)?(?:new|separate)\s+(?:task|session|thread|chat)\b)",
     re.IGNORECASE,
 )
 

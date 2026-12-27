@@ -85,7 +85,7 @@ _FAST_KEYWORDS = re.compile(
 # Match only complete FA metadata lines and an explicit leading command.
 _PATH_LINE_RE = re.compile(r"^\[(?:工作区|附件|附件图片): [^\n]+\]\r?(?:\n|$)", re.M)
 DELEGATE_PREFIX_RE = re.compile(
-    r"^\s*(?:请)?(?:交给|让)(?:当前|默认)?(?:执行器|Agent)\s*(?:执行|处理|完成)\s*[:：]\s*(?=\S)",
+    r"^\s*(?:请[ \t]*)?(?:交给|让)[ \t]*(?:(?:当前|默认)[ \t]*)?(?:执行器|Agent)[ \t]*(?:执行|处理|完成)[ \t]*[:：]\s*(?=\S)",
     re.I,
 )
 
@@ -195,7 +195,7 @@ def _tier_request(text: str) -> str:
 
 
 def classify_with_squilla(text: str, *, context: dict | None = None) -> Optional[SquillaPrediction]:
-    """Run local ONNX BERT-60M INT8 + LightGBM SquillaRouter inference (offline, ~110ms)."""
+    """Run the local tier head, adding the intent head for an active task."""
     s = _tier_request(text)
     if not s:
         return None
@@ -206,11 +206,19 @@ def classify_with_squilla(text: str, *, context: dict | None = None) -> Optional
         from squilla_local.input_contract import RouterInput
         t0 = time.perf_counter()
         request = RouterInput(current_request=s, **(context or {}))
-        pred = model.predict(request)
+        if request.active_route_tier:
+            pred = model.predict(request)
+            probs = dict(pred.tier_probabilities or {})
+            continue_probability = float((getattr(pred, "intent_probabilities", {}) or {}).get("continue", 0.0))
+        else:
+            # The policy fixes intent to new_task without a previous tier.
+            # predict_tier uses the same BGE features and calibrated LightGBM head.
+            pred = model.predict_tier(request)
+            probs = dict(pred["tier_probabilities"])
+            continue_probability = 0.0
         transition = decide_model_tier(pred, request.active_route_tier)
         dt_ms = (time.perf_counter() - t0) * 1000.0
         code = decide_model_tier(pred).tier if request.active_route_tier else transition.tier
-        probs = dict(pred.tier_probabilities or {})
         conf = float(probs.get(code, 0.0))
         fa_tier = SQUILLA_TO_FA_TIER.get(code, "standard")
         return SquillaPrediction(
@@ -218,7 +226,7 @@ def classify_with_squilla(text: str, *, context: dict | None = None) -> Optional
             fa_tier=fa_tier,
             intent=transition.intent,
             next_code=transition.tier,
-            continue_probability=float((getattr(pred, "intent_probabilities", {}) or {}).get("continue", 0.0)),
+            continue_probability=continue_probability,
             confidence=conf,
             latency_ms=dt_ms,
             tier_probs=probs,

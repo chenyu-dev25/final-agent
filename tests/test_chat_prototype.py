@@ -1287,6 +1287,11 @@ class PendingOrderDedupe(unittest.TestCase):
         page.click("#tier-btn")
         self.assertEqual(page.locator("#tier-menu [data-tier]").evaluate_all(
             "opts => opts.map(o => o.dataset.tier)"), ["auto", *models])
+        for tier, model in models.items():
+            option = page.locator(f'#tier-menu [data-tier="{tier}"]')
+            self.assertEqual(option.locator(".tier-opt-name").get_attribute("data-model"), model)
+            self.assertEqual(option.get_attribute("title").split("/")[-1], model)
+            self.assertIn(model, option.get_attribute("aria-label"))
         page.click('[data-tier="flagship"]')
         page.click("#open-settings")
         page.click(".snav[data-page=tiers]")
@@ -1300,6 +1305,8 @@ class PendingOrderDedupe(unittest.TestCase):
         models["flagship"] = "zai-org/GLM-5.3-Flash"
         page.reload()
         self.assertEqual(page.locator("#tier-btn-label").inner_text(), "旗舰")
+        self.assertEqual(page.locator('#tier-menu [data-tier="flagship"]').get_attribute("title"),
+                         models["flagship"])
         with page.expect_response("**/api/send"):
             self.submit("请检查这次重构的兼容性")
         sent, = self.sent

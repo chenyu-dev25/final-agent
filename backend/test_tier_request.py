@@ -2,7 +2,7 @@
 import json
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import tier_router as tr
 
@@ -42,10 +42,33 @@ class TierRequestTests(unittest.TestCase):
         scores = model.predict_tier_features(sample["features"])
         for i, expected in enumerate(sample["expected"]["calibrated_probabilities"]):
             self.assertAlmostEqual(scores[f"C{i}"], expected, places=6)
-        with patch.object(model, "predict", return_value=SimpleNamespace(tier_probabilities=scores)):
+        with patch.object(model, "predict_tier", return_value={"tier_probabilities": scores}):
             decision = tr.resolve_tier_and_model("上游 C3 标准样例", tier_models=self.models)
         self.assertEqual((decision.squilla_code, decision.tier, decision.model),
                          ("C3", "flagship", self.models["flagship"]))
+
+    def test_run_intent_head_only_for_an_active_task(self):
+        model = Mock()
+        scores = {"C0": 0.1, "C1": 0.1, "C2": 0.7, "C3": 0.1}
+        model.predict_tier.return_value = {"tier_probabilities": scores}
+        model.predict.return_value = SimpleNamespace(
+            tier_probabilities=scores,
+            intent_probabilities={"continue": 0.99, "redo": 0.01, "new_task": 0.0},
+        )
+        with patch.object(tr, "_get_squilla_model", return_value=model):
+            new = tr.classify_with_squilla("review a patch")
+            self.assertEqual((new.intent, new.tier_code, new.confidence), ("new_task", "C2", 0.7))
+            model.predict.assert_not_called()
+            follow = tr.classify_with_squilla("continue", context={"active_route_tier": "C1"})
+            self.assertEqual((follow.intent, follow.continue_probability), ("continue", 0.99))
+            model.predict.assert_called_once()
+            model.predict_tier.assert_called_once()
+
+    def test_delegate_with_spaces_preserves_the_actual_request(self):
+        for prefix in ("请交给 Agent 执行：", "让 默认 Agent 处理: ", "请 交给 当前 执行器 完成："):
+            self.assertEqual(tr._tier_request(prefix + "check output"), "check output")
+        for text in ("说明如何交给 Agent 执行：test", "请交给 Agent 执行：", "交给\nAgent 处理：test"):
+            self.assertFalse(tr.DELEGATE_PREFIX_RE.match(text))
 
     @staticmethod
     def wrapped(request):

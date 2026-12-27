@@ -49,7 +49,7 @@ def inline_transform(instruction: str, original: str = "") -> bool:
 
 
 _ONLY_REPLY = re.compile(
-    r"(?:^|[\s，。！？,;；：:])(?:请)?(?:只|仅)(?:需|要)?(?:回复|回答|返回|输出|给出?|写)"
+    r"(?:^|[\s，。！？,;；：:])(?:请)?(?:最后|最终)?(?:只|仅)(?:需|要)?(?:回复|回答|返回|输出|给出?|写)"
     r"[ \t]*[：:]?[ \t]*([^，。！？,;；\n]+)"
 )
 
@@ -69,6 +69,8 @@ def exact_reply(instruction: str, answer: str) -> bool:
     target = requests[0].strip()
     if target in (f'“{answer}”', f'「{answer}」', f'"{answer}"'):
         return True
+    if re.fullmatch(r"(?:合计|总计|总[\u4e00-\u9fff]{0,6}数)", target):
+        return numeric_reply(answer)
     if re.search(r"(?:数字串?|编号|工单号|ID)$", target, re.I):
         return numeric_reply(answer)
     return target == answer and bool(re.fullmatch(r"[a-zA-Z0-9_-]+", answer))

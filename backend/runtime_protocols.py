@@ -8,6 +8,7 @@ import secrets
 import ssl
 import threading
 import tempfile
+import codex_tools
 import model_catalog
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
@@ -213,9 +214,16 @@ class _TaskRelay(BaseHTTPRequestHandler):
             if not 0 < length <= 32 * 1024 * 1024:
                 return self.send_error(400)
             payload = self.rfile.read(length)
-            if s.rt != "gemini" and json.loads(payload).get("model") != s.model:
-                return self.send_error(400)
-        except (ValueError, AttributeError, RecursionError):
+            aliases = {}
+            if s.rt != "gemini":
+                request = json.loads(payload)
+                if request.get("model") != s.model:
+                    return self.send_error(400)
+                if s.rt == "codex" and siliconflow(s.profile):
+                    aliases = codex_tools.prepare(request)
+                    if aliases:
+                        payload = json.dumps(request, ensure_ascii=False, separators=(",", ":")).encode()
+        except (ValueError, AttributeError, RecursionError, KeyError, TypeError):
             return self.send_error(400)
         u = urlsplit(s.profile["url"])
         conn = connection(u, 180)
@@ -253,6 +261,12 @@ class _TaskRelay(BaseHTTPRequestHandler):
                 except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
                     server_error = b'data: {"error":{"code":502,"message":"Incomplete model response"}}\n\n'
                     self.wfile.write(server_error)
+                return
+            if aliases:
+                # Restore only complete events, including calls split across transport chunks.
+                for line in res:
+                    _record_model(s, line)
+                    self.wfile.write(codex_tools.restore(line, aliases))
                 return
             pending = b""
             while chunk := res.read1(65536):
@@ -317,6 +331,9 @@ def task_endpoint(profile, rt, model, env, cmd, home, *, session_model="", image
                 env["OPENCODE_CONFIG_CONTENT"] = json.dumps(inline)
         else:
             overlay = Path(temp) / "provider.yml" if rt == "dsh" and (vision or (session_model and session_model != model)) else None
+            if rt == "codex" and siliconflow(profile):
+                # Invocation-only overrides avoid app schemas and analytics export at shutdown.
+                cmd[2:2] = ["-c", "features.apps=false", "-c", "analytics.enabled=false"]
             setup(rt, root, url, server.token, model, env, cmd, dsh_overlay=overlay, vision=vision)
         worker = threading.Thread(target=server.serve_forever, args=(.05,), daemon=True)
         worker.start()

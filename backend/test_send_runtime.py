@@ -48,6 +48,37 @@ class SendRuntimeTests(unittest.TestCase):
         server._process_router_event(second)
         self.assertEqual([t.runtime for t in server._engine.snapshot()], ["dsh", "codex"])
 
+    def test_new_session_releases_selection_but_a_quoted_command_does_not(self):
+        for text in ("新开会话，检查目录", "请帮我新开会话", "请单独开一个新会话，检查目录", "请新开任务，检查目录",
+                     "Please start a new thread", "[工作区: /tmp]\n另开一段对话"):
+            self.assertIsNone(self.send(text, task_id="task-1")["task_hint"], text)
+        for text in ("新建对话框，添加表单", "新开事务后提交", "新开会话按钮的文案需要调整",
+                     "不要新开会话", "解释“新开会话”", "继续上次的任务", "don't start a new chat"):
+            self.assertEqual(self.send(text, task_id="task-1")["task_hint"], "task-1", text)
+
+    def test_spaced_delegation_dispatches_once_even_when_classifier_unavailable(self):
+        text = "请交给 Agent 执行：整理目录"
+        router = Mock()
+        router.supports_tools = True
+        with patch.object(server, "_router_llm", router), \
+                patch.object(server, "classify_with_squilla", return_value=None) as predict, \
+                patch("tier_router.classify_with_squilla", return_value=None) as retry:
+            server.handle_line(text, request_id="test", runtime="codex", tier_preference="auto")
+        router.orchestrate.assert_not_called()
+        predict.assert_called_once_with(text)
+        retry.assert_not_called()
+        task, = server._engine.snapshot()
+        self.assertEqual(task.runtime, "codex")
+
+    def test_managed_model_does_not_require_a_second_native_login_probe(self):
+        with patch.object(server, "_ready_agents") as native, \
+                patch.object(server.runtime_policy, "managed", return_value=True), \
+                patch.object(server.adapters, "detect_runtimes", return_value=[
+                    dict(id="codex", available=True), dict(id="pi", available=False)]), \
+                patch.object(server, "_runtime_cooldown", {}):
+            self.assertEqual(server._ready_for_model("demo/model", {}), ["codex"])
+            native.assert_not_called()
+
     def test_router_sees_and_uses_the_original_default(self):
         event = self.send("请检查本地目录并生成报告")
         self.choose("codex")

@@ -61,6 +61,17 @@ class ExactDelivery(unittest.TestCase):
             with self.subTest(answer=answer, options=options):
                 self.assertEqual(self.deliver("只回复编号", answer, **options)["text"], "常规汇报")
 
+    def test_verified_file_retains_strict_reply_and_manifest(self):
+        self.verify.return_value = {"verdict": "verified", "checks": [
+            {"kind": "artifact", "severity": "verified", "ok": True}]}
+        files = [{"name": "count.txt", "size": 3}]
+        result = self.deliver("生成 count.txt，最后只回复总数。", "218", artifacts=files)
+        self.assertEqual((result["text"], result["source"]), ("218", "worker"))
+        self.assertEqual(result["artifacts"], files)
+        self.router.orchestrate.assert_called_once()
+        self.assertEqual(self.deliver("生成 other.txt，最后只回复数字。", "218",
+                                      artifacts=files)["text"], "常规汇报")
+
     def test_inbox_title_does_not_control_delivery(self):
         literal = self.deliver("只回复「已执行」", "已执行", source="local_inbox")
         self.assertEqual(literal["text"], "常规汇报")
