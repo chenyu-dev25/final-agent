@@ -49,9 +49,14 @@ def inline_transform(instruction: str, original: str = "") -> bool:
 
 
 _ONLY_REPLY = re.compile(
-    r"(?:^|[\s，。！？,;；：:])(?:请)?(?:最后|最终)?(?:只|仅)(?:需|要)?(?:回复|回答|返回|输出|给出?|写)"
+    r"(?:^|[\s，。！？,;；：:])(?:请)?(?:最后|最终|完成后)?(?:只|仅)(?:需|要)?(?:回复|回答|返回|输出|给出?|写)"
     r"[ \t]*[：:]?[ \t]*([^，。！？,;；\n]+)"
 )
+
+
+def requests_file_contents(instruction: str) -> bool:
+    targets = _ONLY_REPLY.findall(instruction)
+    return len(targets) == 1 and targets[0].strip() in {"文件内容", "文件的内容", "文件原文"}
 
 
 def numeric_reply(answer: str) -> bool:

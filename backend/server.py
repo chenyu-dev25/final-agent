@@ -816,7 +816,11 @@ def emit_delivery(task_id: str, ok: bool, text: str, source: str,
         # single value with a prose summary when the user requested that value.
         if round_artifacts and ver.get("verdict") == "verified" and len(ids) <= 1:
             answer = notices.visible_reply(task.result)
-            if len(answer) <= notices.MAX_RESULT_CHARS and supervision.exact_reply(original, answer):
+            if len(answer) <= notices.MAX_RESULT_CHARS and (
+                supervision.exact_reply(original, answer)
+                or (supervision.requests_file_contents(original)
+                    and artifacts_mod.matches_text_reply(task.workspace, task.round_artifacts, round_no, answer))
+            ):
                 text, source = answer, "worker"
         added = supervision.added_ids(original)
         if not added and round_no == 1:

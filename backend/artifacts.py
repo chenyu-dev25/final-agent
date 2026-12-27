@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import re
 import secrets
+import stat
 from typing import Optional
 
 # 不算「用户产物」的目录：会话状态、缓存、版本控制、我们自己的内部东西
@@ -240,6 +241,31 @@ def version_matches(path, name, manifests, round_no=None, revision=None, *, fd=N
     except OSError:
         return False
     return revision == f"{stat.st_mtime_ns}:{stat.st_size}"
+
+
+def matches_text_reply(workspace, manifests, round_no, answer):
+    """Compare a short worker answer with one recorded file revision. Never return file data."""
+    entries = manifests.get(round_no) or []
+    if not answer or len(entries) != 1:
+        return False
+    name = entries[0].get("name")
+    path = safe_relpath(workspace, name) if workspace and name else None
+    if not path or not entries[0].get("revision"):
+        return False
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_size > 4096:
+                return False
+            content = os.read(fd, 4097)
+            return (len(content) == info.st_size and content.decode("utf-8").strip() == answer
+                    and version_matches(path, name, manifests, round_no, fd=fd))
+        finally:
+            os.close(fd)
+    except (OSError, UnicodeError):
+        return False
+
 
 def deliver_markdown(workspace: str, name: str, answer: str) -> None:
     """Publish a complete document in a managed task directory without replacing any entry."""
