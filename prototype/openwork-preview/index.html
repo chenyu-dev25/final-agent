@@ -1355,6 +1355,48 @@ button:disabled { cursor: default; }
   .delivery-time { margin-left: auto; font-variant-numeric: tabular-nums; }
   .delivery-heading .rt-ico { width: 16px; height: 16px; }
   .delivery-heading .rt-ico svg { max-width: 100%; max-height: 100%; }
+  .agent-timing {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 5px 16px;
+    margin: 5px 0 9px; color: var(--muted); font: 12px/18px var(--sans);
+    font-variant-numeric: tabular-nums;
+  }
+  .agent-timing > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .agent-timing > [hidden] { display: none; }
+  .agent-timing .timing-dispatch::before {
+    content: ''; width: 8px; height: 4px; margin: -3px 1px 0 0;
+    border: solid var(--accent); border-width: 0 0 1.6px 1.6px; transform: rotate(-45deg);
+  }
+  .agent-timing .is-current::before {
+    content: ''; width: 10px; height: 10px; border: 1.5px solid currentColor;
+    border-right-color: transparent; border-radius: 50%;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .agent-timing .is-current::before { animation: task-progress-turn 1s linear infinite; }
+  }
+  .agent-timing b { font-weight: 500; color: var(--text-2); }
+  .agent-timing .is-current, .agent-timing .is-current b { color: var(--accent); }
+  .agent-timing .timing-total {
+    font-weight: 550; color: var(--text-2); background: var(--accent-soft);
+    padding: 1px 7px; border-radius: 6px;
+  }
+  .agent-timing .timing-total b { font-weight: 600; }
+  .agent-timing.is-stopped .timing-total { background: none; padding: 0; }
+  .dispatch-copy { display: flex; flex-wrap: wrap; gap: 3px 10px; align-items: baseline; min-width: 0; }
+  .dispatch-clock { color: var(--accent); font: 500 12px/18px var(--sans); font-variant-numeric: tabular-nums; }
+  .dispatch-note {
+    display: flex; flex-basis: 100%; flex-wrap: wrap; gap: 4px 16px; margin-top: 2px;
+    font: 12px/19px var(--sans); color: var(--muted);
+  }
+  .dispatch-note span { display: inline-flex; gap: 5px; align-items: center; white-space: nowrap; }
+  .dispatch-copy .typing-label { font-size: 14px; }
+  .dispatch-copy .dispatch-clock { font-size: 13px; }
+  .live-typing:has(.agent-timing:not(.is-live)) .typing-orb { visibility: hidden; }
+  .live-typing:has(.dispatch-note) .typing-orb { align-self: flex-start; }
+  .live-typing:has(.agent-timing) .dispatch-clock,
+  .live-typing:has(.agent-timing) .dispatch-note { display: none; }
+  .thread .live-typing:has(.agent-timing) { flex-wrap: wrap; row-gap: 0; }
+  .live-typing .agent-timing { flex-basis: 100%; margin: 4px 0 0 34px; }
+  .router-ack .agent-timing { margin: 5px 0 0; }
   .delivery-worker { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); font-weight: 500; }
   .delivery-provider { overflow-wrap: anywhere; color: var(--muted); }
   button.delivery-worker { appearance: none; border: 0; background: none; cursor: pointer; padding: 2px 0; font: inherit; }
@@ -9457,6 +9499,8 @@ button:disabled { cursor: default; }
     }
     linkReply(row, requestId);
     // 派发回执接替了初始思考提示，即使任务快照先于回执到达。
+    const timing = requestProgress.get(requestId)?.row.querySelector('.agent-timing');
+    if (timing) row.append(timing);
     hideTyping(requestId);
     return row;
   }
@@ -9480,10 +9524,26 @@ button:disabled { cursor: default; }
         status = taskNode('div', 'dispatch-activity');
         status.setAttribute('role', 'status');
         status.append(taskNode('span', 'typing-label'), taskNode('span', 'dispatch-route'));
-        ack.append(status);
+        ack.insertBefore(status, ack.querySelector('.agent-timing'));
       }
       const label = status.firstElementChild;
       if (label.textContent !== text) label.textContent = text;
+      const clock = status.querySelector('.dispatch-clock');
+      if (t.state === 'queued' && !t.reporting && !ack.querySelector('.agent-timing')) {
+        if (!clock) {
+          const user = thread.querySelector('.msg-user[data-request-id="' + cssEscape(requestId) + '"]');
+          const since = Date.now() - user?.acceptedAt * 1000;
+          if (Number.isFinite(since) && since >= 0 && user.acceptedAt > 0) {
+            const waiting = taskNode('span', 'dispatch-clock');
+            waiting.setAttribute('aria-hidden', 'true');
+            waiting.since = performance.now() - since;
+            waiting.title = '从 FA 接收消息起计时，包含排队';
+            label.after(waiting);
+            paintDispatch(waiting);
+            startTimingTicker();
+          }
+        }
+      } else clock?.remove();
       const route = status.lastElementChild;
       const roundDetail = t.round > 0
         ? '第 ' + (t.round + 1) + ' 轮' + (t.model ? ' · 路由 ' + t.model.split('/').pop() : '')
@@ -9840,6 +9900,146 @@ button:disabled { cursor: default; }
     if (requestId) hideTyping(requestId);
     scrollChat();
   }
+  const timingStages = [
+    ['starting', 'launch_ms', '进程启动', '从本轮开始准备到执行器进程创建，不含模型响应时间'],
+    ['running', 'run_ms', 'Agent 处理', '执行器进程创建到执行器返回'],
+    ['returning', 'return_ms', '结果回传', '执行器返回到 FA 发出交付'],
+    ['', 'elapsed_ms', '执行合计', '从执行器准备到本轮结束，不含 FA 调度']
+  ];
+  let timingTicker;
+  function timingValue(ms) {
+    if (!Number.isFinite(ms) || ms < 0) return '—';
+    return ms < 1000 ? Math.round(ms) + ' ms' : (ms / 1000).toFixed(2) + ' 秒';
+  }
+  // 旧版交付没有 dispatch_ms。只使用服务端记录的同一请求时间，显式 null 保持未知。
+  function dispatchDuration(host, timing) {
+    if ('dispatch_ms' in timing) return timing.dispatch_ms;
+    const id = host.dataset.requestId;
+    if (!id) return null;
+    const user = thread.querySelector('.msg-user[data-request-id="' + cssEscape(id) + '"]');
+    const received = user?.acceptedAt;
+    if (!(received > 0 && received <= timing.started_at)) return null;
+    return Math.round((timing.started_at - received) * 1000);
+  }
+  function paintDispatch(clock) {
+    const seconds = (performance.now() - clock.since) / 1000;
+    clock.textContent = seconds.toFixed(1) + ' 秒';
+  }
+  function startTimingTicker() {
+    if (timingTicker) return;
+    timingTicker = setInterval(() => {
+      const active = document.querySelectorAll('.agent-timing.is-live, .dispatch-clock');
+      if (!active.length) {
+        clearInterval(timingTicker);
+        timingTicker = null;
+      } else if (!document.hidden) {
+        for (const item of active) {
+          if (item.classList.contains('dispatch-clock')) paintDispatch(item);
+          else paintTiming(item);
+        }
+      }
+    }, 100);
+  }
+  function paintTiming(line) {
+    const data = line.timing;
+    const now = Date.now();
+    timingStages.forEach(([phase, field], i) => {
+      const cell = line.stages[i];
+      const current = phase && phase === data.phase;
+      const from = current ? data.phase_at : !phase ? data.started_at : null;
+      let ms = data[field];
+      if (line.classList.contains('is-live') && Number.isFinite(from) && from > 0 && from * 1000 <= now) {
+        ms = Math.max(ms ?? 0, now - from * 1000);
+      }
+      if (!phase && Number.isFinite(ms)) ms += line.dispatchMs ?? 0;
+      cell.hidden = !!phase && !current && !Number.isFinite(ms);
+      const text = timingValue(ms);
+      if (cell.lastChild.textContent !== text) cell.lastChild.textContent = text;
+      cell.classList.toggle('is-current', !!current);
+    });
+  }
+  function showTiming(host, timing, key, final = false) {
+    if (!host || !timing) return;
+    let line = host.querySelector('.agent-timing');
+    if (line && line.dataset.key === key && !final) {
+      // 事件和任务快照分别到达，迟到的旧快照不能让已结束的阶段重新计时。
+      const previous = line.timing;
+      if (timing.started_at < previous.started_at ||
+          (timing.started_at === previous.started_at &&
+           (['done', 'stopped'].includes(previous.phase) || timing.phase_at < previous.phase_at))) return;
+    }
+    if (!line) {
+      line = taskNode('div', 'agent-timing');
+      line.setAttribute('aria-live', 'off');
+      line.stages = timingStages.map(([phase, , label, title]) => {
+        const cell = taskNode('span', phase ? '' : 'timing-total', label);
+        cell.title = title;
+        cell.append(taskNode('b'));
+        line.append(cell);
+        return cell;
+      });
+      const heading = host.querySelector('.delivery-heading');
+      if (heading) heading.after(line);
+      else host.append(line);
+    }
+    line.dataset.key = key;
+    host.querySelector('.dispatch-activity .dispatch-clock')?.remove();
+    const dispatch = dispatchDuration(host, timing);
+    const known = Number.isFinite(dispatch) && dispatch >= 0;
+    line.dispatchMs = known ? dispatch : null;
+    let step = line.querySelector('.timing-dispatch');
+    if (known) {
+      if (!step) {
+        step = taskNode('span', 'timing-dispatch', 'FA 调度');
+        step.title = '从 FA 收到本轮消息到开始准备执行，包含路由、等待确认和排队';
+        step.append(taskNode('b'));
+        line.prepend(step);
+      }
+      step.lastChild.textContent = timingValue(dispatch);
+    } else step?.remove();
+    const total = line.lastChild;
+    const stopped = timing.phase === 'stopped';
+    line.classList.toggle('is-stopped', stopped);
+    total.firstChild.textContent = (stopped ? '已停止 · ' : '') + (known ? '合计' : '执行合计');
+    total.title = known ? '本轮 FA 调度与执行耗时之和' : timingStages.at(-1)[3];
+    if (host.classList.contains('live-typing')) {
+      host.querySelector('.dispatch-clock')?.remove();
+      host.querySelector('.dispatch-note')?.remove();
+      const label = host.querySelector('.typing-label');
+      const status = {starting: '正在启动 Agent', running: 'Agent 正在执行', finishing: '正在收尾',
+                      returning: '正在回传结果', done: '已完成', stopped: '已停止'};
+      if (label && status[timing.phase]) label.textContent = status[timing.phase];
+    }
+    line.timing = timing;
+    line.classList.toggle('is-live', ['starting', 'running', 'returning'].includes(timing.phase));
+    paintTiming(line);
+    if (line.classList.contains('is-live')) startTimingTicker();
+  }
+  function pendingTimingHost(requestId) {
+    if (!requestId) return;
+    const progress = requestProgress.get(requestId);
+    if (progress && !progress.row.hidden) return progress.row;
+    const acks = thread.querySelectorAll('.router-ack[data-request-id="' + cssEscape(requestId) + '"]:not([data-refusal]):not(.is-delivered)');
+    return acks[acks.length - 1];
+  }
+  function syncRoundTiming(taskId, round, requestId, timing) {
+    if (!timing) return;
+    const key = taskId + ':' + (round || 0);
+    const delivery = deliveryNodes.get(key);
+    if (seenDeliveryKeys.has(key)) {
+      if (['done', 'stopped'].includes(timing.phase)) showTiming(delivery?.row, timing, key);
+      return;
+    }
+    let host = delivery?.row || pendingTimingHost(requestId);
+    if (!host && requestId && ['starting', 'running', 'returning'].includes(timing.phase)) {
+      showTyping(requestId, 'Agent 正在执行…', taskId, round);
+      host = pendingTimingHost(requestId);
+    }
+    showTiming(host, timing, key);
+    if (taskDetail?.dataset.taskId === taskId && taskDetail.dataset.round === String(round || 0)) {
+      showTiming(taskDetail, timing, key);
+    }
+  }
   function deliveryNode(taskId, round, requestId) {
     const key = taskId + ':' + (round || 0);
     let node = deliveryNodes.get(key);
@@ -9866,6 +10066,8 @@ button:disabled { cursor: default; }
     heading.hidden = !round && !prevDel;
     if (prevDel) prevDel.heading.hidden = false;
     row.prepend(heading);
+    const running = pendingTimingHost(requestId)?.querySelector('.agent-timing');
+    if (running?.dataset.key === key) heading.after(running);
     // 时间线只追加，任务视图按关联 ID 筛选。
     thread.appendChild(row);
     linkReply(row, requestId);
@@ -9982,6 +10184,8 @@ button:disabled { cursor: default; }
     const node = deliveryNode(d.task_id, round, reqIds.at(-1) || d.request_id || d.parent_id);
     finishInTimeline(node.row);
     showExecution(node.heading, d.execution, d.task_id, round);
+    if (d.execution?.timing) showTiming(node.row, d.execution.timing, key, true);
+    else node.row.querySelector('.agent-timing.is-live')?.remove();
     if (d.execution?.runtime) {
       const source = taskNode('button', 'delivery-task', d.task_id);
       source.type = 'button';
@@ -10011,7 +10215,10 @@ button:disabled { cursor: default; }
       for (const id of reqIds) {
         if (!id) continue;
         const pending = '.router-ack[data-request-id="' + cssEscape(id) + '"]:not([data-refusal])';
-        for (const ack of thread.querySelectorAll(pending)) ack.classList.add('is-delivered');
+        for (const ack of thread.querySelectorAll(pending)) {
+          ack.querySelector('.agent-timing')?.remove();
+          ack.classList.add('is-delivered');
+        }
       }
     }
     node.text.classList.remove('streaming');
@@ -10226,7 +10433,26 @@ button:disabled { cursor: default; }
     if (text) node.textContent = text;
     return node;
   }
-  function showTyping(requestId, text = 'FA 正在思考…', taskId, round) {
+  function confirmDispatch(requestId, continued, withFiles) {
+    const progress = requestProgress.get(requestId);
+    if (!progress?.sending || progress.row.querySelector('.agent-timing')) return;
+    progress.sending = false;
+    progress.label.textContent = continued ? 'FA 正在接续任务' : 'FA 正在调度';
+    if (continued || withFiles) return;
+    const note = taskNode('div', 'dispatch-note');
+    const steps = [['file-check', '分析请求'], ['boxes', '准备派发']];
+    for (const [icon, title] of steps) {
+      const step = taskNode('span');
+      step.innerHTML = '<svg width="13" height="13" aria-hidden="true"><use href="#i-' + icon + '"/></svg>';
+      step.append(title);
+      note.append(step);
+    }
+    progress.label.parentNode.append(note);
+    scrollChat();
+  }
+  function showTyping(requestId, text, taskId, round) {
+    const initial = !text;
+    text ||= '正在发送';
     if (!requestId) return;
     let progress = requestProgress.get(requestId);
     if (!progress) {
@@ -10236,16 +10462,30 @@ button:disabled { cursor: default; }
       const orb = taskNode('span', 'typing-orb');
       orb.setAttribute('aria-hidden', 'true');
       const label = taskNode('span', 'typing-label', text);
-      row.setAttribute('role', 'status');
-      row.setAttribute('aria-atomic', 'true');
+      const copy = taskNode('div', 'dispatch-copy');
+      label.setAttribute('role', 'status');
+      copy.append(label);
+      if (initial) {
+        const clock = taskNode('span', 'dispatch-clock');
+        clock.setAttribute('aria-hidden', 'true');
+        clock.since = user.sentAt ?? performance.now();
+        paintDispatch(clock);
+        copy.append(clock);
+        startTimingTicker();
+      }
       row.dataset.requestId = requestId;
-      row.append(orb, label);
+      row.append(orb, copy);
       user.after(row);
-      progress = { row, label };
+      progress = { row, label, sending: initial };
       requestProgress.set(requestId, progress);
     }
     if (taskId) progress.row.dataset.taskId = taskId;
     if (round != null) progress.row.dataset.round = String(round);
+    if (progress.row.querySelector('.agent-timing')) return;
+    if (!initial) {
+      progress.sending = false;
+      progress.row.querySelector('.dispatch-note')?.remove();
+    }
     if (progress.label.textContent !== text) progress.label.textContent = text;
     progress.row.hidden = false;
     applyTaskFocusFilter();
@@ -11082,6 +11322,7 @@ button:disabled { cursor: default; }
     const sig = JSON.stringify([t.id, t.text, t.state, statusOf(t), t.runtime, t.actual_model, t.model, t.tier, t.routing_reason, t.dispatch?.binding?.host, t.native_id, t.session_id, t.runtime_history, t.round, t.verification?.supervision, src]);
     if (taskDetail?.isConnected && displayedTaskDetail === sig) {
       if (thread.firstElementChild !== taskDetail) thread.prepend(taskDetail);
+      showTiming(taskDetail, t.timing, t.id + ':' + (t.round || 0));
       return;
     }
     displayedTaskDetail = sig;
@@ -11110,6 +11351,8 @@ button:disabled { cursor: default; }
       meta.append(field);
     }
     card.append(header, meta);
+    card.dataset.round = String(t.round || 0);
+    showTiming(card, t.timing, t.id + ':' + card.dataset.round);
     if (t.native_id && resumable.has(t.runtime)) {
       const link = nativeSessionButton(t.id, t.runtime, t.session_id);
       link.querySelector('button').title += ' · ' + t.native_id;
@@ -11995,6 +12238,7 @@ button:disabled { cursor: default; }
     syncDispatchActivity(tasks);
     for (const t of tasks) {
       if (t.id === focusedTaskId) renderTaskDetail(t);
+      if (t.timing) syncRoundTiming(t.id, t.round, t.request_ids?.at(-1), t.timing);
       syncRegenerateAction(t);
       renderDeliverySources(t);
       for (const requestId of t.request_ids || []) {
@@ -12002,7 +12246,7 @@ button:disabled { cursor: default; }
         if (progress) {
           progress.row.dataset.taskId = t.id;
           progress.row.dataset.round = String(t.round || 0);
-          if (!['queued', 'running', 'stopping'].includes(t.state)) hideTyping(requestId);
+          if (!t.reporting && !['queued', 'running', 'stopping'].includes(t.state)) hideTyping(requestId);
         }
       }
     }
@@ -12057,7 +12301,10 @@ button:disabled { cursor: default; }
             attachments: [...(e.images || []).map(path => ({isImage:true, path})),
                           ...(e.files || []).map(path => ({isImage:false, path}))]
           });
-          if (row) row.dataset.eventSeq = String(e.seq);
+          if (row) {
+            row.dataset.eventSeq = String(e.seq);
+            row.acceptedAt = Number(e.time);
+          }
           portraitPage.invalidate();
         }
         else if (e.kind === 'portrait_updated') portraitPage.invalidate();
@@ -12066,6 +12313,7 @@ button:disabled { cursor: default; }
           showTyping(e.request_id, e.text, e.task_id, e.round);
           if (e.task_id) refreshTasks();
         }
+        else if (e.kind === 'agent_timing') syncRoundTiming(e.task_id, e.round, e.request_id, e.timing);
         else if (e.kind === 'progress') addProgress(e.text);
         else if (e.kind === 'router_delta') addAssistantDelta(e.text, e.request_id);
         else if (e.kind === 'delivery_delta') addDeliveryDelta(e.text, e.request_id);
@@ -12138,7 +12386,8 @@ button:disabled { cursor: default; }
     // 立刻渲染用户消息（或只在权威 user event 后再显示占位；这里乐观 + 去重 echo）。
     const userRow = addUser(text, { id: 'user-' + requestId, requestId, attachments: files, time: Date.now() / 1000, optimistic: true });
     if (cont && userRow) userRow.dataset.taskId = cont.id;
-    submitting = true; updateSendDisabled(); showTyping(requestId, undefined, cont?.id);
+    submitting = true; updateSendDisabled();
+    showTyping(requestId, undefined, cont?.id);
     try {
       const tierState = (typeof window.__faTierState === 'function') ? window.__faTierState() : {};
       if (!editor) window.__faConsumeComposerAttachments();
@@ -12175,6 +12424,9 @@ button:disabled { cursor: default; }
       const receipt = await r.json().catch(() => null);
       const detached = cont && !body.answer_waiting && receipt?.request_id === requestId &&
         receipt.ok && !receipt.duplicate && !receipt.continued;
+      if (receipt?.ok && receipt.request_id === requestId && !receipt.duplicate) {
+        confirmDispatch(requestId, !!receipt.continued, files.length > 0);
+      }
       if (detached && userRow) delete userRow.dataset.taskId;
       if ((detached || body.answer_waiting) && selectedTask?.id === cont.id) exitTaskFocus();
       if (detached) applyTaskFocusFilter();

@@ -25,6 +25,7 @@ class HistoryTests(unittest.TestCase):
         self.store = self.enterContext(closing(StateStore(self.root / "state.sqlite")))
         self.engine = Engine(store=self.store)
         self.enterContext(patch.multiple(server, _engine=self.engine, _events=[], _event_seq=0,
+                          _active_timers={}, _latest_timing={},
                           _state_store=self.store, _portrait=None, _router_llm=None, _effects=Mock(),
                           _adapter=Mock(), _live_output={}, _shutting_down=threading.Event(),
                           _router_loop_running=threading.Event()))

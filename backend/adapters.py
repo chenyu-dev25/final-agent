@@ -975,7 +975,7 @@ class PiAdapter:
             model: str = "", tier: str = "", routing_reason: str = "",
             runtime: str = "", native_session: str = "", on_session=None, pi_session_file: str = "",
             expected_binding=None, on_activity=None, session_model: str = "", text_only: bool = False,
-            images=(), on_permission=None) -> PiResult:
+            images=(), on_permission=None, on_started=None) -> PiResult:
         """跑一轮指定执行器。永不抛异常：启动失败/超时/非零退出都转成失败结果。"""
         if cwd is None:
             cwd = task_workspace(task_id or "adhoc")
@@ -1043,6 +1043,8 @@ class PiAdapter:
             image_input = dict(images=images, prompt=text) if images or rt == "antigravity" else {}
             if on_permission is not None:
                 image_input["on_permission"] = on_permission
+            if on_started is not None:
+                image_input["on_started"] = on_started
             if relay:
                 try:
                     with runtime_protocols.task_endpoint(relay, rt, model, env, argv, runtime_policy._root(),
@@ -1064,7 +1066,7 @@ class PiAdapter:
             return self._run_command(*args, **image_input)
 
     def _run_command(self, argv, cwd, env, rt, task_id, session_id, native_session, on_session, on_delta, on_activity=None,
-                     *, images=(), prompt="", on_permission=None):
+                     *, images=(), prompt="", on_permission=None, on_started=None):
         bridge_input = None
         with ExitStack() as resources:
             # Aider 把 EOF 当成默认同意。预填否定答复，阻止非交互任务确认抓取和安装。
@@ -1099,6 +1101,12 @@ class PiAdapter:
                     return PiResult(False, f"could not start: {exc}", cwd)
                 if task_id is not None:
                     self._running[task_id] = proc
+        if on_started is not None:
+            try:
+                on_started()
+            except Exception:
+                # A failed progress notification must never abandon a live child.
+                pass
         if rt == "aider" and proc.stdin is not None:
             try:
                 proc.stdin.write("n\n" * 128)

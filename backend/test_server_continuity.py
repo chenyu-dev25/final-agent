@@ -18,6 +18,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
@@ -238,13 +239,14 @@ class PersistenceTests(unittest.TestCase):
                 server._state_store = store
                 server._events = []
                 server._event_seq = 0
-                server.append_event("user", "第一条", request_id="req-1")
+                with patch.object(server.time, "time", return_value=100.25):
+                    server.append_event("user", "第一条", request_id="req-1")
                 server.append_event("task_delta", "task-0001:x")          # 跳过
                 server.append_event("delivery_delta", "task-0001:0:hi")   # 跳过
                 server.append_event("delivery", "交付", task_id="task-0001")
                 # 只落非 delta 事件，保持 seq 顺序
                 self.assertEqual(store.load_events(), [
-                    {"seq": 1, "kind": "user", "text": "第一条", "request_id": "req-1"},
+                    {"seq": 1, "kind": "user", "text": "第一条", "request_id": "req-1", "time": 100.25},
                     {"seq": 4, "kind": "delivery", "text": "交付", "task_id": "task-0001"},
                 ])
                 # seq 单调持续推进（delta 也占序号，只是不落库）

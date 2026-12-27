@@ -181,6 +181,7 @@ class NativeOpenTests(unittest.TestCase):
         cli.chmod(0o700)
         self.enterContext(patch.object(adapters, "resolve_runtime_bin", return_value=str(cli)))
         self.enterContext(patch.multiple(server, _engine=self.engine, _state_store=self.store,
+                          _active_timers={}, _latest_timing={},
                           _events=[], _event_seq=0, _live_output={}, _router_llm=None,
                           _adapter=adapter, _effects=Mock(), _runtime_cooldown={}))
         self.enterContext(patch.object(server, "handle_worker_report"))

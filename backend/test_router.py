@@ -11,6 +11,7 @@ import time
 import unittest
 import uuid
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parent
 MAIN = [sys.executable, str(ROOT / "main.py"), "--cli", str(ROOT / "fake_pi.py")]
@@ -382,6 +383,7 @@ class PiJsonStreamTests(unittest.TestCase):
         from engine import Engine
         from router_llm import RouterLLM
 
+        self.enterContext(patch.multiple(server, _active_timers={}, _latest_timing={}, _hermes_memory=Mock()))
         saved = (server._engine, server._adapter, server._router_llm)
         saved_events = list(server._events)
         saved_seq = server._event_seq
@@ -406,11 +408,12 @@ class PiJsonStreamTests(unittest.TestCase):
                 orig_run = adapter.run
                 appended = [False]
 
-                def run_and_queue(text, session_id, cwd=None, task_id=None, on_delta=None):
+                def run_and_queue(text, session_id, cwd=None, task_id=None, on_delta=None, on_started=None):
                     if not appended[0]:
                         appended[0] = True
                         server._engine.append(task_id, "排队追加")
-                    return orig_run(text, session_id, cwd=cwd, task_id=task_id, on_delta=on_delta)
+                    return orig_run(text, session_id, cwd=cwd, task_id=task_id, on_delta=on_delta,
+                                    on_started=on_started)
 
                 adapter.run = run_and_queue          # type: ignore[assignment]
                 try:
@@ -438,6 +441,10 @@ class PiJsonStreamTests(unittest.TestCase):
                 self.assertLess(max(seq_by_round[0]), min(seq_by_round[1]))
                 # 每轮都拿到完整纯文本分块（无推理/工具 JSON 混入）
                 for rnd in (0, 1):
+                    marks = [e for e in server._events if e["kind"] == "agent_timing" and e["round"] == rnd]
+                    self.assertEqual([e["timing"]["phase"] for e in marks], ["starting", "running", "returning"])
+                    self.assertLess(marks[1]["seq"], min(seq_by_round[rnd]))
+                    self.assertGreater(marks[2]["seq"], max(seq_by_round[rnd]))
                     chunks = "".join(e["text"].split(":", 1)[1] for e in deltas if e["round"] == rnd)
                     self.assertEqual(chunks, "Hello, world")
                 self.assertEqual(server._engine.get(task.id).round, 1)

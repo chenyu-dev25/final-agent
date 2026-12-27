@@ -63,6 +63,7 @@ class ModelDispatch(unittest.TestCase):
         self.engine = Engine(store=self.store)
         self.adapter = adapters.PiAdapter()
         self.enterContext(patch.multiple(server, _adapter=self.adapter, _engine=self.engine,
+            _active_timers={}, _latest_timing={},
             _effects=self.effects, _state_store=self.store, _router_llm=None,
             _ready_agents=lambda: list(adapters.AGENT_RUNTIMES), _discover_workspaces=lambda: []))
         self.save(".pi/agent/models.json", {"providers": {"sf": {"models": [{"id": self.model}]}}})

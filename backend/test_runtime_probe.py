@@ -417,6 +417,7 @@ class ProbeTests(unittest.TestCase):
         engine = Engine(store=store)
         effects = Mock()
         self.enterContext(patch.multiple(server, _state_store=store, _engine=engine, _effects=effects,
+                                         _active_timers={}, _latest_timing={},
                                          _adapter=adapter, _events=[], _event_seq=0, _live_output={},
                                          _runtime_cooldown={}, _router_llm=None))
         self.enterContext(patch.object(server, "handle_worker_report"))
@@ -460,6 +461,7 @@ class ProbeTests(unittest.TestCase):
         self.addCleanup(adapter.shutdown)
         engine = Engine()
         self.enterContext(patch.multiple(server, _state_store=None, _engine=engine, _effects=Mock(),
+                                         _active_timers={}, _latest_timing={},
                                          _adapter=adapter, _events=[], _event_seq=0, _live_output={},
                                          _runtime_cooldown={}, _router_llm=None, handle_worker_report=Mock()))
         for rt in clients:

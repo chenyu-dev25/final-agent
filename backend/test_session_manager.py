@@ -263,6 +263,7 @@ class WorkerSessions(unittest.TestCase):
         path.write_text(json.dumps({"type": "session", "id": task.session_id, "cwd": str(self.root)}))
         adapter = adapters.PiAdapter()
         with patch.multiple(server, _engine=self.engine, _adapter=adapter, _live_output={},
+                            _active_timers={}, _latest_timing={},
                             handle_worker_report=Mock(), _state_store=None), patch.object(
                 adapter, "run", return_value=adapters.PiResult(True, "ok")) as run:
             server._run_one_round(task.id, "整理文档", 0, "one")

@@ -26,7 +26,7 @@ class ExecutionTests(unittest.TestCase):
             server, _state_store=self.store, _engine=self.engine, _adapter=self.adapter,
             _runtime_name="pi", _runtime_cooldown={}, _input_q=queue.Queue(),
             _router_loop_running=running, _shutting_down=threading.Event(),
-            _live_output={}, append_event=Mock(),
+            _live_output={}, _active_timers={}, _latest_timing={}, append_event=Mock(),
         ))
 
     def test_directives(self):

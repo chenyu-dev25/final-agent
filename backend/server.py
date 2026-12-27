@@ -477,7 +477,7 @@ _router_loop_running = threading.Event()
 
 MAX_PROMPT_BYTES = 256 * 1024
 # 流式 delta 高频且重放无意义：不进 SQLite，只落权威转述/回执/用户输入/交付。
-_SKIP_PERSIST_KINDS = frozenset({"router_phase", "portrait_updated", "task_delta", "delivery_delta", "router_delta"})
+_SKIP_PERSIST_KINDS = frozenset({"router_phase", "portrait_updated", "task_delta", "delivery_delta", "router_delta", "agent_timing"})
 
 _events_lock = threading.RLock()
 _events: list[dict] = []
@@ -565,6 +565,8 @@ def _retired_brief(event):
 
 def _restore_events(history):
     global _event_seq
+    _active_timers.clear()
+    _latest_timing.clear()
     # Keep stored rows and reserve their sequence numbers, including a trailing retired briefing.
     _event_seq = max((e["seq"] for e in history), default=0)
     _events[:] = [e for e in history if not _retired_brief(e)]
@@ -578,6 +580,8 @@ def append_event(kind: str, text: str, **extra) -> None:
         for key, value in extra.items():
             if value is not None:
                 event[key] = value
+        if kind == "user" and "time" not in event:
+            event["time"] = time.time()
         # 只落权威转述/回执/用户输入/交付，跳过流式 delta（高频 + 重放无意义）。
         if _state_store is not None and kind not in _SKIP_PERSIST_KINDS:
             _state_store.save_event(event)
@@ -654,6 +658,80 @@ def _original_request(ids, fallback: str) -> str:
                     return event["text"]
     # When the original has expired, never interpret generated context as user input.
     return fallback.partition("\n（补充上下文：")[0]
+
+
+def _dispatch_ms(task, request_id, started_at):
+    """Time from the last input in this round through confirmation and queueing."""
+    if not isinstance(request_id, str) or not request_id.strip():
+        return None
+    # A replay of an old request has no fresh dispatch timestamp.
+    if any(request_id in ids for number, ids in task.round_request_ids.items()
+           if number != task.round and ids):
+        return None
+    with _events_lock:
+        for event in reversed(_events):
+            if event.get("kind") != "user" or event.get("request_id") != request_id:
+                continue
+            if event.get("task_id", task.id) != task.id or event.get("round", task.round) != task.round:
+                return None
+            received = event.get("time")
+            if type(received) in (int, float) and 0 < received <= started_at:
+                return round((started_at - received) * 1000)
+            return None
+    return None
+
+
+class _RoundTimer:
+    """Worker intervals use a monotonic clock. Dispatch uses the persisted wall time."""
+    def __init__(self, task, request_id):
+        self.key = (task.id, task.round)
+        self.runtime = task.runtime
+        ids = task.round_request_ids.get(task.round)
+        self.request_id = ids[-1] if ids else request_id
+        self.origin = time.monotonic()
+        self.started_at = time.time()
+        self.dispatch_ms = _dispatch_ms(task, self.request_id, self.started_at) if ids else None
+        self.launch = self.returning = None
+
+    def mark(self, phase):
+        with _events_lock:
+            if phase == "starting":
+                _active_timers[self.key] = self
+            elif _active_timers.get(self.key) is not self:
+                return
+            elapsed = max(0, round((time.monotonic() - self.origin) * 1000))
+            if phase == "running":
+                self.launch = elapsed
+            if phase == "returning" or (phase == "stopped" and self.launch is not None and self.returning is None):
+                self.returning = elapsed
+            timing = dict(phase=phase, started_at=self.started_at, phase_at=time.time(),
+                          dispatch_ms=self.dispatch_ms, elapsed_ms=elapsed, launch_ms=self.launch,
+                          run_ms=None if self.launch is None or self.returning is None
+                          else self.returning - self.launch,
+                          return_ms=None if self.returning is None or phase != "done"
+                          else elapsed - self.returning)
+            if phase in ("stopped", "done"):
+                del _active_timers[self.key]
+            task_id, round_no = self.key
+            if round_no >= _latest_timing.get(task_id, (-1,))[0]:
+                _latest_timing[task_id] = (round_no, timing)
+            if phase != "done":
+                append_event("agent_timing", "", task_id=task_id, round=round_no,
+                             request_id=self.request_id, runtime=self.runtime, timing=timing)
+            return timing
+
+
+# Only live rounds and the latest snapshot per task are needed here. Historical
+# timings travel with their own delivery, never with the next round of a task.
+_active_timers: dict[tuple[str, int], _RoundTimer] = {}
+_latest_timing: dict[str, tuple[int, dict]] = {}
+
+
+def _finish_timer(task_id, round_no, phase):
+    with _events_lock:
+        timer = _active_timers.get((task_id, round_no))
+        if timer:
+            return timer.mark(phase)
 
 
 def _round_execution(report: dict) -> dict:
@@ -768,6 +846,9 @@ def emit_delivery(task_id: str, ok: bool, text: str, source: str,
         payload["parent_id"] = rid
     if ids:
         payload["request_ids"] = ids
+    timing = _finish_timer(task_id, round_no, "done")
+    if timing:
+        payload["execution"]["timing"] = timing
     append_event("delivery", json.dumps(payload, ensure_ascii=False), task_id=task.id, round=round_no, time=time.time())
 
     if task.source_type == task_history.KIND:
@@ -901,6 +982,7 @@ def _relay_terminal(task_id: str, ok: bool, request_id: Optional[str] = None, *,
 
 
 def _emit_attention(task_id, round_no, text, request_id):
+    _finish_timer(task_id, round_no, "stopped")
     append_event("router", text, purpose="attention", task_id=task_id,
                  round=round_no, request_id=request_id)
 
@@ -1120,6 +1202,8 @@ def _recover_deliveries() -> None:
             if task:
                 report = task.round_reports.get(payload["round"], {})
                 execution = payload.setdefault("execution", _round_execution(report))
+                if task.round == payload["round"] and isinstance(execution.get("timing"), dict):
+                    _latest_timing[task.id] = (task.round, execution["timing"])
                 if (task.round == payload["round"] and not task.resume_pending
                         and execution.get("runtime") == task.runtime and execution.get("model") == task.model):
                     host = (task.dispatch.get("binding") or {}).get("host")
@@ -1196,7 +1280,6 @@ def _run_one_round(task_id: str, input_text: str, round_no: int,
     task = _engine.worker_snapshot(task_id)
     if task.resume_pending or task.round != round_no:
         return False
-    session_id = task.session_id
     cwd = task.workspace or task_workspace(task_id)
     cwd = os.path.abspath(cwd)
     # 启动/停止竞态：本轮开跑前可能已 STOPPING/STOPPED/INTERRUPTED
@@ -1205,6 +1288,22 @@ def _run_one_round(task_id: str, input_text: str, round_no: int,
         return False
     if task.source_type == task_history.KIND and task.runtime == "fa":
         return _run_lookup(task, input_text, request_id)
+    # Only the process adapter can report the real launch boundary.
+    if not isinstance(_adapter, adapters.PiAdapter):
+        return _run_agent_round(task, cwd, input_text, request_id, on_task_delta, None)
+    timer = _RoundTimer(task, request_id)
+    timer.mark("starting")
+    reported = False
+    try:
+        reported = _run_agent_round(task, cwd, input_text, request_id, on_task_delta, timer)
+        return reported
+    finally:
+        if not reported:
+            timer.mark("stopped")
+
+
+def _run_agent_round(task, cwd, input_text, request_id, on_task_delta, timer):
+    task_id, round_no, session_id = task.id, task.round, task.session_id
     first_native_round = task.runtime_history[-1].get("from_round", -1) + 1 if task.runtime_history else 0
     resume_pi = (task.runtime == "pi" and round_no > first_native_round
                  and isinstance(_adapter, adapters.PiAdapter) and _adapter.uses_local_agents)
@@ -1234,6 +1333,8 @@ def _run_one_round(task_id: str, input_text: str, round_no: int,
 
     stream_error = threading.Event()
     kwargs = dict(cwd=cwd, task_id=task_id, on_delta=publish_worker_chunk)
+    if timer:
+        kwargs["on_started"] = lambda: timer.mark("running")
     if task.model or task.tier != "standard" or (task.runtime and task.runtime != "pi"):
         kwargs.update(model=task.model, tier=task.tier, routing_reason=task.routing_reason, runtime=task.runtime)
     if _state_store is not None and isinstance(_adapter, adapters.PiAdapter):
@@ -1362,7 +1463,11 @@ def _run_one_round(task_id: str, input_text: str, round_no: int,
                     or (images and task.runtime in ("gemini", "dsh")))):
                 kwargs["on_permission"] = confirm_tool
             with composer_files.worker_prompt(run_text, task, cwd, UPLOADS_DIR, out_base()) as prompt:
-                result = _adapter.run(prompt, session_id, **kwargs)
+                try:
+                    result = _adapter.run(prompt, session_id, **kwargs)
+                finally:
+                    if timer and _engine.get(task_id).session_id == session_id:
+                        timer.mark("returning")
             if permission_error and not result.ok and result.output.endswith(adapters.ACP_CANCELLED):
                 result.output = permission_error
             if task.runtime == "aider" and _state_store and _local_dispatch():
@@ -1378,6 +1483,8 @@ def _run_one_round(task_id: str, input_text: str, round_no: int,
         result = adapters.PiResult(False, f"{task.runtime} 执行异常（{type(exc).__name__}），请检查本轮操作后决定是否重试。", cwd)
     if _engine.get(task_id).session_id != session_id:
         return False
+    if timer and timer.returning is None:
+        timer.mark("returning")
     if (result.output or "").lstrip().startswith(("API Error:", "ECONNREFUSED", "upstream_error")):
         _mark_runtime_unhealthy(task.runtime)
         # Provider errors can contain credentials. Keep only the same safe
@@ -2011,6 +2118,7 @@ def handle_stop(task_id: str, request_id: Optional[str] = None) -> Optional[str]
         relay(f"没有这个任务：{task_id}", "ack", request_id=request_id)
         return None
     if task.state == STOPPING:
+        _finish_timer(task_id, task.round, "stopped")
         _adapter.stop(task_id)
         _engine.finish_stop(task_id)
         relay(notices.stopped_notice(task_id), "ack", request_id=request_id)
@@ -2830,6 +2938,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/tasks.json":
             rows = task_history.task_views(_engine)
+            with _events_lock:
+                for row in rows:
+                    current = _latest_timing.get(row["id"])
+                    if current and current[0] == row["round"]:
+                        row["timing"] = current[1]
             with _live_output_lock:
                 for row in rows:
                     if (row["id"], row["round"]) in _reporting and row["state"] in (COMPLETED, FAILED):

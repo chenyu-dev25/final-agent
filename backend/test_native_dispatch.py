@@ -23,6 +23,7 @@ class NativeDispatch(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, HOME=root, FA_OUT_DIR=root))
         self.enterContext(patch.multiple(
             server, _adapter=adapters.PiAdapter(), _engine=Engine(), _effects=Mock(),
+            _active_timers={}, _latest_timing={},
             _state_store=None, _router_llm=None, _events=[], _event_seq=0,
             _runtime_cooldown={}, _discover_workspaces=lambda: [], classify_with_squilla=lambda _: None))
         self.ready = self.enterContext(patch.object(server, "_ready_agents", return_value=[self.agent]))
